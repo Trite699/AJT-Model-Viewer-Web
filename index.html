@@ -1,0 +1,480 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>RE Engine Model Viewer</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--p:#fff;--s:#f5f5f5;--t:#111;--t2:#666;--b:rgba(0,0,0,.15)}
+@media(prefers-color-scheme:dark){:root{--p:#1e1e1e;--s:#2a2a2a;--t:#f0f0f0;--t2:#aaa;--b:rgba(255,255,255,.18)}}
+body{font:13px -apple-system,'Segoe UI',sans-serif;color:var(--t);background:var(--s)}
+.wrap{max-width:960px;margin:auto;padding:2rem 1rem}h1{font-size:22px;font-weight:500}p{color:var(--t2);margin:4px 0 16px;line-height:1.5}
+.card{background:var(--p);border:.5px solid var(--b);border-radius:12px;padding:1rem 1.25rem;margin-bottom:12px}
+.drop{display:block;border:1.5px dashed var(--b);border-radius:8px;padding:1.5rem;text-align:center;cursor:pointer}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px}
+button,select,input[type=number]{font:inherit;padding:6px 12px;border-radius:8px;border:.5px solid var(--b);background:var(--p);color:var(--t)}
+input[type=number]{width:70px}#sl{flex:1;min-width:160px}
+#stage{height:min(62vh,540px);border:.5px solid var(--b);border-radius:8px;overflow:hidden;background:#59606e}
+canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}#info{margin-top:8px;color:var(--t2);white-space:pre-line}
+fieldset{border:.5px solid var(--b);padding:4px 8px}fieldset label{display:flex;justify-content:space-between;gap:6px;margin:3px 0}fieldset input[type=number]{width:96px;padding:2px 6px}.dlg{align-items:flex-start;gap:24px}.dlg .row{margin:4px 0}.look{display:flex;gap:12px}
+</style></head><body><div class="wrap">
+<h1>AJT Model Viewer</h1>
+<p>Load a .mesh (or a .scn with all its meshes), the .mdf2 files, .mcol, .mcamlist, .motlist files and PNG textures. Drag to rotate, right-drag or two fingers to pan, scroll or pinch to zoom. Everything stays in your browser.</p>
+<div class="card"><label class="drop" id="dz">Click or drop model files or zips<input type="file" id="fi" multiple hidden></label><div id="info"></div></div>
+<div class="card"><div class="row" style="margin:0 0 10px"><label>Animation <select id="an"><option value="-1">Bind pose</option></select></label><button id="add">Add animation layer</button></div>
+<div id="layers" style="margin-bottom:10px"></div>
+<div id="stage"></div>
+<div class="row"><span id="who">Click a part to select it.</span><button id="hide" disabled>Hide (H)</button><button id="undo" disabled>Undo hide</button><button id="all">Show all hidden</button></div>
+<div class="row"><button id="pl">Play</button><button id="st">Step</button><label><input type="checkbox" id="lp" checked> Loop</label><input type="range" id="sl" min="0" max="0" step="0.01" value="0"><span id="fl"></span><label>Source FPS <input type="number" id="fps" value="60" min="1"></label></div>
+<div class="row"><label><input type="checkbox" id="wf"> Wireframe</label><label><input type="checkbox" id="sk"> Skeleton</label><label><input type="checkbox" id="col" disabled> Collision</label><label><input type="checkbox" id="lit"> Lighting</label><label><input type="checkbox" id="vc" checked> Baked lighting</label><label>Brightness <input type="number" id="br" value="1" min="0.1" max="3" step="0.1"></label><label><input type="checkbox" id="fog" disabled> Fog</label><label><input type="checkbox" id="ma" checked disabled> Material animation</label><label>from <input type="number" step="any" id="fn" value="0"></label><label>to <input type="number" step="any" id="ff" value="60"></label><button id="fit">Fit view</button><button id="mine">My camera</button><button id="game" disabled>Game camera</button><select id="cam" disabled><option>No game cameras</option></select><label>Camera frame <input type="range" id="cf" min="0" max="0" step="1" value="0"></label><label><input type="checkbox" id="ac"> Animate camera</label></div>
+<div class="row dlg"><div><b>Camera</b><div class="row"><fieldset><legend>Absolute:World</legend><label>X <input type="number" step="any" id="cx" value=""></label><label>Y <input type="number" step="any" id="cy" value=""></label><label>Z <input type="number" step="any" id="cz" value=""></label></fieldset><fieldset><legend>Offset:World</legend><label>X <input type="number" step="any" id="ocx" value="0"></label><label>Y <input type="number" step="any" id="ocy" value="0"></label><label>Z <input type="number" step="any" id="ocz" value="0"></label></fieldset></div><fieldset class="look"><legend>Look At:</legend><label>Dolly <input type="number" step="any" id="dolly" value=""></label><label>Roll <input type="number" step="any" id="roll" value="0"></label></fieldset></div><div><b>Target</b><div class="row"><fieldset><legend>Absolute:World</legend><label>X <input type="number" step="any" id="tx" value=""></label><label>Y <input type="number" step="any" id="ty" value=""></label><label>Z <input type="number" step="any" id="tz" value=""></label></fieldset><fieldset><legend>Offset:World</legend><label>X <input type="number" step="any" id="otx" value="0"></label><label>Y <input type="number" step="any" id="oty" value="0"></label><label>Z <input type="number" step="any" id="otz" value="0"></label></fieldset></div></div></div>
+<div class="row"><label>FOV (horizontal) <input type="number" step="any" id="fov" value="45" min="1" max="170"></label><label>Max units per model unit <input type="number" step="any" id="unit" value="100"></label></div>
+<div class="row" id="vars"></div>
+<div class="row"><button id="key">Add swap at this frame</button><label>Timeline length <input type="number" id="mlen" value="0" min="0"></label></div><div class="row" id="keys"></div><details style="margin-top:10px"><summary>Scene objects</summary><div class="row" id="objects"></div></details><details style="margin-top:10px"><summary>Parts</summary><div class="row" id="parts"></div></details></div>
+<div class="card"><div class="row" style="margin:0"><label>Render size <input type="number" id="rw" min="16" max="8192" placeholder="auto"> × <input type="number" id="rh" min="16" max="8192" placeholder="auto"></label><select id="preset"><option value="x">Window size</option><option value="640x480">640×480</option><option value="1280x720">1280×720</option><option value="1920x1080">1920×1080</option><option value="3840x2160">3840×2160</option><option value="1024x1024">1024×1024</option></select><button id="png">Current frame → PNG</button><button id="webp">Animation → WebP</button><label>Output FPS <input type="number" id="ofps" value="30" min="1"></label></div></div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+//PARSE
+const rd=ab=>{const d=new DataView(ab),u8=new Uint8Array(ab);const R={d,u8,
+ u8at:o=>u8[o],u16:o=>d.getUint16(o,true),u32:o=>d.getUint32(o,true),f:o=>d.getFloat32(o,true),
+ u64:o=>d.getUint32(o,true)+d.getUint32(o+4,true)*4294967296,
+ str(o){let e=o;while(u8[e])e++;return new TextDecoder().decode(u8.subarray(o,e))},
+ w(o){let e=o;while(u8[e]|u8[e+1])e+=2;return new TextDecoder('utf-16le').decode(u8.subarray(o,e))}};return R};
+function parseMesh(ab){
+ const r=rd(ab),lod=r.u64(32),vh=r.u64(72),bo=r.u64(104),ni=r.u64(112);
+ let no=r.u64(136);if(!no)no=r.u64(144);
+ if(!lod)throw Error('No LOD data in this mesh');
+ const matCount=r.u8at(lod+1),big=r.u8at(lod+6),name=i=>r.str(r.u64(no+i*8));
+ const eh=r.u64(vh),vb=r.u64(vh+8),fb=vb+r.u32(vh+28),el={};
+ for(let i=0;i<r.u16(vh+34);i++){const o=eh+i*8,t=r.u16(o);if(!(t in el))el[t]={s:r.u16(o+2),o:vb+r.u32(o+4)}}
+ const mats=[...Array(matCount)].map((_,i)=>name(r.u16(ni+i*2)));
+ const bones=[];let remap=[];
+ if(bo){const n=r.u32(bo),m=r.u32(bo+4),hier=r.u64(bo+16),loc=r.u64(bo+24),inv=r.u64(bo+40);
+  const m4=o=>Array.from({length:16},(_,k)=>r.f(o+k*4));
+  for(let i=0;i<n;i++)bones.push({name:name(matCount+i),parent:r.d.getInt16(hier+i*16+2,true),local:m4(loc+i*64),inv:m4(inv+i*64)});
+  for(let i=0;i<m;i++)remap.push(r.u16(bo+48+i*2))}
+ const subs=[],g=r.u64(lod+64),n=r.u8at(g),list=r.u64(g+8);
+ for(let j=0;j<n;j++){const mm=r.u64(list+j*8),ns=r.u8at(mm+1);
+  for(let k=0;k<ns;k++){const s=mm+16+k*24,mat=r.u16(s),cnt=r.u32(s+4),first=r.u32(s+8),base=r.u32(s+12);
+   const idx=new Uint32Array(cnt);let max=0;
+   for(let i=0;i<cnt;i++){idx[i]=big?r.u32(fb+(first+i)*4):r.u16(fb+(first+i)*2);if(idx[i]>max)max=idx[i]}
+   const V=cnt?max+1:0,pos=new Float32Array(V*3),nor=new Float32Array(V*3),uv=new Float32Array(V*2),si=new Uint16Array(V*4),sw=new Float32Array(V*4);
+   const col=el[5]?new Float32Array(V*3):null;
+   const half=o=>{const h=r.u16(o),e=h>>10&31,f=h&1023,sg=h>>15?-1:1;return sg*(e?Math.pow(2,e-15)*(1+f/1024):f*Math.pow(2,-24))};
+   for(let v=0;v<V;v++){const a=base+v;
+    for(let c=0;c<3;c++){pos[v*3+c]=r.f(el[0].o+a*el[0].s+c*4);if(el[1])nor[v*3+c]=r.d.getInt8(el[1].o+a*el[1].s+c)/127}
+    if(col)for(let c=0;c<3;c++)col[v*3+c]=r.u8at(el[5].o+a*el[5].s+c)/255;
+    if(el[2]){uv[v*2]=half(el[2].o+a*el[2].s);uv[v*2+1]=half(el[2].o+a*el[2].s+2)}
+    if(el[4]&&remap.length){const o=el[4].o+a*el[4].s;
+     // three.js takes 4 influences: keep the 4 largest of 8
+     const top=[...Array(8)].map((_,q)=>[remap[r.u8at(o+q)]||0,r.u8at(o+8+q)]).sort((x,y)=>y[1]-x[1]).slice(0,4),sum=top.reduce((x,y)=>x+y[1],0)||1;
+     top.forEach(([b,w],q)=>{si[v*4+q]=b;sw[v*4+q]=w/sum})}}
+   subs.push({mat:mats[mat]||'mat'+mat,idx,pos,nor,uv,col,si,sw,skin:!!(el[4]&&remap.length)})}}
+ return {subs,bones};
+}
+function parseMdf(ab){
+ const r=rd(ab),out={};
+ for(let i=0;i<r.u16(6);i++){const e=16+i*100,th=r.u64(e+60),tex=[];
+  for(let t=0;t<r.u32(e+20);t++)tex.push({type:r.w(r.u64(th+t*32)),path:r.w(r.u64(th+t*32+16))});
+  const a=tex.find(t=>/^(Base(?!.*Normal)|ALB)/i.test(t.type))||tex.find(t=>/_ALB/i.test(t.path))||tex[0];
+  if(a){const n=r.w(r.u64(e));out[n]=a.path;const mm=r.w(r.u64(e+84));out['vc:'+n]=/Env_\w*VC/i.test(mm);out['blend:'+n]=/AlphaAdd/i.test(mm)?2:/Transparent/i.test(mm)?1:0}}
+ return out;
+}
+function parseMotlist(ab){
+ const r=rd(ab),ptr=r.u64(16),mots=[],seen=new Set();let shared=null;
+ for(let i=0;i<r.u32(48);i++){const m=r.u64(ptr+i*8);if(!m||seen.has(m)||r.u32(m+4)!==0x20746f6d)continue;seen.add(m);
+  const bh=r.u64(m+16),count=r.u16(m+112);let bones=null;
+  if(bh&&r.u64(m+bh+8)===count&&r.u64(m+bh)){const s=r.u64(m+bh);bones={};
+   for(let b=0;b<count;b++){const o=m+s+b*80;bones[r.u32(o+68)]=r.w(m+r.u64(o))}shared=shared||bones}
+  mots.push({m,bones,name:r.w(m+r.u64(m+88)),frames:r.f(m+96)})}
+ for(const mt of mots){const m=mt.m,names=mt.bones||shared||{},ch=m+r.u64(m+24);mt.tracks=[];
+  for(let c=0;c<r.u16(m+114);c++){const o=ch+c*12,flags=r.u16(o+2),bone=names[r.u32(o+4)];let t=m+r.u32(o+8);
+   for(let k=0;k<3;k++){if(!(flags&1<<k))continue;
+    const fl=r.u32(t),n=r.u32(t+4),fi=r.u32(t+8),fd=r.u32(t+12),up=r.u32(t+16);t+=20;
+    if(bone)mt.tracks.push({bone,type:k,...readKeys(r,m,k===1,fl,n,fi,fd,up)})}}}
+ return mots;
+}
+function readKeys(r,m,rot,flags,n,fi,fd,up){
+ const comp=flags&0xFF000,kc=flags>>>20,U=up?Array.from({length:8},(_,i)=>r.f(m+up+i*4)):Array(8).fill(0);
+ const [x,y,z,w,a,b,c]=U,times=[],vals=[];let o=m+fd;
+ for(let i=0;i<n;i++)times.push(!fi?0:kc===5?r.u32(m+fi+i*4):kc===2?r.u8at(m+fi+i):r.u16(m+fi+i*2));
+ const f=()=>{const v=r.f(o);o+=4;return v},s=()=>{const v=r.u16(o)/65535;o+=2;return v};
+ const bytes=k=>{let v=0n;for(let i=0;i<k;i++)v=v<<8n|BigInt(r.u8at(o++));return v};
+ const unpack=(p,bits)=>{const L=(1n<<BigInt(bits))-1n;return [0,1,2].map(i=>Number(p>>BigInt(bits*i)&L)/Number(L))};
+ const le=k=>{let v=0n;for(let i=0;i<k;i++)v|=BigInt(r.u8at(o++))<<BigInt(8*i);return v};
+ // ranges: rotations offset by the 2nd vector; positions/scales by (w, a, b)
+ const range=q=>rot?[x*q[0]+a,y*q[1]+b,z*q[2]+c]:[x*q[0]+w,y*q[1]+a,z*q[2]+b];
+ for(let i=0;i<n;i++){let v;
+  if(comp===0)v=rot?[f(),f(),f(),f()]:[f(),f(),f()];
+  else if(rot&&(comp===0xB0000||comp===0xC0000))v=[f(),f(),f()];
+  else if(comp===0x41000||comp===0x31000&&rot){const q=f();v=rot?[q,0,0]:[q,y,z]}
+  else if(comp===0x42000||comp===0x32000&&rot){const q=f();v=rot?[0,q,0]:[x,q,z]}
+  else if(comp===0x43000||comp===0x33000&&rot){const q=f();v=rot?[0,0,q]:[x,y,q]}
+  else if(comp===0x21000){const q=x*s()+y;v=rot?[q,0,0]:[q,z,w]}
+  else if(comp===0x22000){const q=s();v=rot?[0,x*q+y,0]:[y,x*q+z,w]}
+  else if(comp===0x23000){const q=s();v=rot?[0,0,x*q+y]:[y,z,x*q+w]}
+  else if(!rot&&comp===0x24000){const q=x*s()+a;v=[q,q,q]}
+  else if(!rot&&comp===0x44000){const q=x*f()+a;v=[q,q,q]}
+  else if(comp===0x20000)v=range(unpack(le(2),5));
+  else if(rot&&comp===0x30000)v=range([0,1,2].map(()=>r.u8at(o++)/255));
+  else if(comp===0x40000)v=range(unpack(le(4),10));
+  else if(rot&&comp===0x50000)v=range(unpack(bytes(5),13));
+  else if(rot&&comp===0x60000)v=range([s(),s(),s()]);
+  else if(rot&&comp===0x70000)v=range(unpack(bytes(7),18));
+  else if(comp===0x80000||comp===0x70000){const q=unpack(le(8),21);v=comp===0x70000?[x*q[0]+a,y*q[1]+b,z*q[2]+c]:range(q)}
+  else throw Error('Unsupported key compression 0x'+comp.toString(16));
+  if(rot&&v.length===3)v.push(Math.sqrt(Math.max(0,1-v[0]*v[0]-v[1]*v[1]-v[2]*v[2])));
+  vals.push(v)}
+ return {times,vals};
+}
+// game cameras (.mcamlist): first key of each camera node (position, rotation) and lens node (FOV)
+function parseMcam(ab){
+ const r=rd(ab),list=r.u64(16),out=[];
+ for(let i=0;i<r.u32(48);i++){const m=r.u64(list+i*8);if(!m||r.u32(m+4)!==0x6d61636d)continue;
+  const node=p=>{const h=m+r.u64(m+p),mask=r.u8at(h+2),v={};let o=m+r.u32(h+8);
+   for(let k=0;k<3;k++){if(!(mask&1<<k))continue;
+    v[k]={type:k,...readKeys(r,m,k===1,...[0,4,8,12,16].map(q=>r.u32(o+q)))};o+=20}
+   return v};
+  try{const c=node(16),lens=node(24);if(c[0]&&c[1]&&lens[0])out.push({name:r.w(m+r.u32(m+48)),tracks:[c[0],c[1],lens[0]],end:Math.max(...[c[0],c[1],lens[0]].map(k=>k.times[k.times.length-1]))})}catch(e){console.warn('Camera '+i+' skipped: '+e.message)}}
+ if(!out.length)throw Error('No readable camera');
+ return out;
+}
+// scene (.scn): each .mesh path belongs to the nearest transform before it, and that to the object name before it
+function parseScn(ab){
+ const r=rd(ab),text=new TextDecoder('latin1').decode(r.u8),list=[];
+ const strs=[...text.matchAll(/(?:[\x20-\x7e]\0){2,}/g)].map(m=>({o:m.index,s:m[0].replace(/\0/g,'')}));
+ const vec=(o,n)=>Array.from({length:n},(_,i)=>r.f(o+i*4));
+ for(const {o,s} of strs){if(!/\.mesh$/i.test(s))continue;
+  for(let t=(o-48)&~15;t>0;t-=16){const pos=vec(t,3),rot=vec(t+16,4),scale=vec(t+32,3);
+   if(pos.every(v=>Math.abs(v)<1e4)&&Math.abs(rot.reduce((a,v)=>a+v*v,0)-1)<1e-3&&scale.every(v=>Math.abs(v)>.01&&Math.abs(v)<100)){
+    const name=strs.filter(x=>x.o<t).pop();list.push({name:name?name.s:'Object',mesh:s.split('/').pop().slice(0,-5).toLowerCase(),pos,rot,scale});break}}}
+ return list;
+}
+// collision (.mcol): the triangle soup inside the BVHM block
+function parseMcol(ab){
+ const r=rd(ab),b=32;
+ if(r.u32(b)!==0x4d485642)throw Error('No BVHM block in this .mcol');
+ const nv=r.u32(b+4),nt=r.u32(b+8),v=b+r.u64(b+48),f=b+r.u64(b+56),pos=new Float32Array(nt*9);
+ for(let i=0;i<nt*3;i++){const n=r.u32(f+Math.floor(i/3)*68+44+i%3*4);if(n>=nv)throw Error('Unexpected collision layout');
+  for(let c=0;c<3;c++)pos[i*3+c]=r.f(v+n*16+c*4)}
+ return pos;
+}
+//END
+const $=id=>document.getElementById(id),T=THREE;
+const gl=new T.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true});$('stage').append(gl.domElement);
+gl.setPixelRatio(devicePixelRatio);
+const scene=new T.Scene(),cam=new T.PerspectiveCamera(35,1,.001,5000),model=new T.Group();
+const hemi=new T.HemisphereLight(0xffffff,0x555566,.9),sun=new T.DirectionalLight(0xffffff,.5);sun.position.set(1,2,3);scene.add(hemi,sun,model);
+let meshes=[],bones=[],bind=[],helper=null,anims=[],mdf={},tex={},cur=null,t=0,playing=false,last=0,busy=false;
+const tgt=new T.Vector3();let yaw=.5,pit=.3,dist=3;
+const key=p=>p.split(/[\\/]/).pop().toLowerCase().replace(/\.(tex|png|jpe?g|webp)(\.\d+)?$/,'').replace(/(__\d+_|\s*\(\d+\))$/,'');
+let sel={};
+const vis=()=>meshes.forEach(m=>{const u=m.userData;m.visible=u.on&&(!u.g||[].concat(sel[u.g]).includes(u.v))});
+const pick=(label,opts,val,fn)=>{const l=document.createElement('label'),s=document.createElement('select');opts.forEach((o,i)=>s.add(new Option(o,i)));s.value=val;s.onchange=()=>fn(+s.value);l.append(label+' ',s);$('vars').append(l);return s};
+// The game shows one hand pose and one face shape at a time; each is a skin part plus its outline part.
+function variants(){
+ const groups={};
+ for(const m of meshes){const s=m.userData,c={};for(let v=0;v<s.si.length;v+=4){const n=bones[s.si[v]]?.name;c[n]=(c[n]||0)+1}
+  const top=Object.keys(c).sort((a,b)=>c[b]-c[a])[0],skin=/UDE|__OL/.test(s.mat);
+  const face=/FCE/.test(s.mat)||(/__OL/.test(s.mat)&&/^_j(004|2\d\d)$/.test(top)&&s.idx.length<900);
+  const g=face?(s.idx.length>50?'Face':'')
+   :skin&&s.idx.length>500&&/^_j(008|019|106)$/.test(top)?'Hand A':skin&&s.idx.length>500&&/^_j(012|020|107)$/.test(top)?'Hand B':'';
+  if(g)(groups[g]=groups[g]||[]).push(s)}
+// face pieces come in two halves (upper face and mouth); each outline belongs to the closest skin piece
+ const all=groups.Face||[];delete groups.Face;
+ const gap=(a,b)=>{let t=0;for(let i=0;i<a.pos.length;i+=9){let m=1e9;for(let k=0;k<b.pos.length;k+=3)m=Math.min(m,Math.hypot(a.pos[i]-b.pos[k],a.pos[i+1]-b.pos[k+1],a.pos[i+2]-b.pos[k+2]));t+=m}return t/a.pos.length};
+ const skins=all.filter(s=>!/^ol/.test(s.mat));
+ for(const [name,re] of [['Upper face shape',/FCE_1/],['Mouth shape',/FCE_[25]/]]){const list=[];
+  for(const s of skins.filter(s=>re.test(s.mat)))list.push(s,...all.filter(o=>/^ol/.test(o.mat)&&skins.reduce((a,b)=>gap(o,a)<gap(o,b)?a:b)===s));
+  if(list.length)groups[name]=list}
+ sel={};syncs=[];$('vars').replaceChildren();
+ for(const [g,list] of Object.entries(groups)){let v=-1;
+  for(const s of list){if(!/^ol/.test(s.mat)||s.g===g)v++;s.g=g;s.v=v}
+  if(/Hand/.test(g)){list.forEach((s,i)=>s.v=i>>1);sel[g]=0;const s=pick(g,[...Array(Math.ceil(list.length/2))].map((_,i)=>i+1),0,n=>{sel[g]=n;vis()});syncs.push(()=>s.value=sel[g]);continue}
+  // face halves: any number can be switched on at once, the last one pressed draws on top
+  let n=-1;for(const s of list){if(!/^ol/.test(s.mat))n++;s.v=n}
+  sel[g]=[0];const row=document.createElement('div');row.className='row';row.style.width='100%';row.append(g);
+  for(let i=0;i<=n;i++){const x=document.createElement('button'),mark=()=>{const on=sel[g].includes(i);x.setAttribute('aria-pressed',on);x.style.background=on?'var(--t)':'';x.style.color=on?'var(--p)':''};
+   x.textContent=i+1;x.onclick=()=>{sel[g]=sel[g].includes(i)?sel[g].filter(k=>k!==i):[...sel[g],i];mark();vis();paint()};mark();syncs.push(mark);row.append(x)}
+  $('vars').append(row)}
+ // face and eye textures are 2x2 atlases of expressions
+ for(const [label,re] of [['Eyes and brows',/FCE_1/],['Mouth',/FCE_[25]/],['Pupils',/R__eye/]]){const ms=meshes.filter(m=>re.test(m.userData.mat));
+  if(ms.length){const s=pick(label,['1','2','3','4'],0,v=>{ms.forEach(m=>m.userData.cell=v);paint()});syncs.push(()=>s.value=ms[0].userData.cell||0)}}
+}
+let picked=null,hidden=[];
+function mark(){for(const m of meshes)if(m.material)m.material.color.set(m===picked?0x55aaff:m.material.map?0xffffff:0xaaaaaa);
+ $('hide').disabled=!picked;$('undo').disabled=!hidden.length;
+ $('who').textContent=picked?'Selected: part '+(meshes.indexOf(picked)+1)+' ('+picked.userData.mat+')':'Click a part to select it.'}
+const show=(list,on)=>{for(const m of list){m.userData.on=on;if(m.userData.box)m.userData.box.checked=on}vis();mark()};
+function hide(){if(!picked)return;const u=picked.userData;
+ // a hand or face piece takes its own outline with it
+ const list=meshes.filter(m=>m===picked||(u.g&&m.userData.g===u.g&&m.userData.v===u.v&&m.userData.on));
+ hidden.push(list);picked=null;show(list,false)}
+// three.js r128 raycasts the unposed mesh, so test against a posed copy of each visible part
+function pickAt(x,y){const box=cv.getBoundingClientRect(),ray=new T.Raycaster();model.updateMatrixWorld(true);
+ ray.setFromCamera(new T.Vector2((x-box.left)/box.width*2-1,1-(y-box.top)/box.height*2),cam);
+ let best=null,near=Infinity;
+ for(const m of meshes){if(!m.visible)continue;const g=m.geometry.clone(),P=g.attributes.position,v=new T.Vector3();
+  if(m.isSkinnedMesh){m.skeleton.update();for(let i=0;i<P.count;i++){v.fromBufferAttribute(m.geometry.attributes.position,i);m.boneTransform(i,v);P.setXYZ(i,v.x,v.y,v.z)}}
+  g.boundingSphere=g.boundingBox=null;const copy=new T.Mesh(g,m.material);copy.matrixWorld.copy(m.matrixWorld);
+  const hit=ray.intersectObject(copy)[0];g.dispose();if(hit&&hit.distance<near+(best?1e-6:0)){near=hit.distance;best=m}}
+ return best}
+$('hide').onclick=hide;$('undo').onclick=()=>{const l=hidden.pop();if(l)show(l,true)};
+$('all').onclick=()=>{const l=hidden.flat();hidden=[];show(l,true)};
+addEventListener('keydown',e=>{if(/INPUT|SELECT/.test(e.target.tagName)&&e.target.type!=='checkbox')return;
+ if(e.key==='h'||e.key==='H'||e.key==='Delete')hide();if(e.key==='Escape'){picked=null;mark()}});
+let syncs=[],keys=[],shown=null,initial=null;
+const snap=()=>({sel:JSON.stringify(sel),parts:meshes.map(m=>[m.userData.on,m.userData.cell||0])});
+function restore(k){sel=JSON.parse(k.sel);k.parts.forEach(([on,cell],i)=>{const u=meshes[i].userData;u.on=on;u.cell=cell;if(u.box)u.box.checked=on});syncs.forEach(f=>f());picked=null;vis();paint()}
+// the latest key at or before the current frame decides which pieces show
+function swap(){let i=0;while(i+1<keys.length&&keys[i+1].f<=t+1e-6)i++;const k=keys[i];if(k&&k!==shown){shown=k;restore(k.s)}}
+function keyUI(){$('keys').replaceChildren(...keys.flatMap(k=>{const go=document.createElement('button'),x=document.createElement('button');
+ go.textContent='Frame '+k.f;go.onclick=()=>{play(false);t=k.f;shown=null};
+ x.textContent='×';x.title='Remove swap at frame '+k.f;x.onclick=()=>{keys=keys.filter(o=>o!==k);shown=null;keyUI()};return [go,x]}))}
+$('key').onclick=()=>{if(!meshes.length)return;const f=Math.floor(t),k={f,s:snap()};
+ if(!keys.length&&f>0)keys.push({f:0,s:initial});
+ keys=[...keys.filter(o=>o.f!==f),k].sort((a,b)=>a.f-b.f);shown=k;keyUI()};
+function build(M){
+ keys=[];shown=null;keyUI();
+ picked=null;hidden=[];
+ model.clear();if(helper)scene.remove(helper);helper=null;
+ bones=M.bones.map(b=>{const o=new T.Bone();o.name=b.name;new T.Matrix4().fromArray(b.local).decompose(o.position,o.quaternion,o.scale);return o});
+ M.bones.forEach((b,i)=>(b.parent>=0?bones[b.parent]:model).add(bones[i]));
+ bind=bones.map(b=>[b.position.clone(),b.quaternion.clone(),b.scale.clone()]);
+ model.updateMatrixWorld(true);
+ const skel=bones.length?new T.Skeleton(bones,M.bones.map(b=>new T.Matrix4().fromArray(b.inv))):null;
+ meshes=M.subs.map(s=>{const g=new T.BufferGeometry(),A=(n,a,k)=>g.setAttribute(n,new T.BufferAttribute(a,k));
+  A('position',s.pos,3);A('normal',s.nor,3);A('uv',s.uv,2);if(s.col)A('color',s.col,3);g.setIndex(new T.BufferAttribute(s.idx,1));
+  let m;if(s.skin&&skel){A('skinIndex',s.si,4);A('skinWeight',s.sw,4);m=new T.SkinnedMesh(g);model.add(m);m.bind(skel,new T.Matrix4());m.frustumCulled=false}else{m=new T.Mesh(g);model.add(m)}
+  s.on=!/^offA/.test(s.mat)&&!s.off;m.userData=s;if(s.tf){m.position.fromArray(s.tf.pos);m.quaternion.fromArray(s.tf.rot);m.scale.fromArray(s.tf.scale)}return m});
+ if(M.scene){sel={};syncs=[];$('vars').replaceChildren()}else variants();
+ if(bones.length){helper=new T.SkeletonHelper(model);helper.material.depthTest=false;scene.add(helper)}
+ $('parts').replaceChildren(...meshes.map((m,i)=>{const l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';m.userData.box=c;c.checked=m.userData.on;c.onchange=()=>{m.userData.on=c.checked;vis()};l.append(c,' Part '+(i+1)+' ('+(m.userData.label?m.userData.label+', ':'')+m.userData.mat+')');return l}));
+ objectUI();vis();paint();fit();layerUI();
+ initial=snap();
+ const b=new T.Box3().setFromObject(model).expandByScalar(.5),u=num('unit')||100;
+ if(!M.scene&&b.containsPoint(new T.Vector3(PRESET.tx/u,PRESET.tz/u,-PRESET.ty/u)))mine();
+}
+// exact name first, then ignore the gsN_ game prefix
+function findTex(p){const k=key(p),bare=n=>n.replace(/^gs\d+_/,'');
+ return tex[k]||tex[Object.keys(tex).find(n=>bare(n)===bare(k))]}
+let lib={},libMdf={},scn=null,col=null;
+// every object in the scene that has its mesh loaded, placed by its transform
+function sceneParts(){
+ return scn.flatMap((o,n)=>(lib[o.mesh]?.subs||[]).map(s=>({...s,skin:false,obj:n,off:/_(speed|door_s|bocho_lite|stand_b)/.test(o.mesh)||scn.findIndex(x=>x.mesh===o.mesh)<n,label:o.name+' '+o.mesh,tf:o,tex:libMdf[o.mesh]?.[s.mat],blend:libMdf[o.mesh]?.['blend:'+s.mat],vc:libMdf[o.mesh]?.['vc:'+s.mat]})))}
+function objectUI(){
+ $('objects').replaceChildren(...(scn||[]).map((o,n)=>{const l=document.createElement('label'),c=document.createElement('input'),own=meshes.filter(m=>m.userData.obj===n);
+  c.type='checkbox';c.checked=own.some(m=>m.userData.on);c.disabled=!own.length;c.onchange=()=>{own.forEach(m=>{m.userData.on=c.checked;m.userData.box.checked=c.checked});vis()};
+  l.append(c,' '+o.name+': '+o.mesh+(own.length?'':' (not loaded)'));return l}))}
+function showCol(){if(col)col.visible=$('col').checked}
+function setCol(pos){if(col)scene.remove(col);const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(pos,3));
+ col=new T.Mesh(g,new T.MeshBasicMaterial({color:0x00ff66,wireframe:true,depthTest:false}));col.renderOrder=999;scene.add(col);$('col').disabled=false;$('col').checked=true}
+// fog .user: an enable flag then an RGBA colour; the distance fields are not decoded, so they stay adjustable
+let fogColor=null;
+function parseFog(ab){const r=rd(ab),b=r.u8at(0)===0x55?r.u32(32):0,o=b+Number(r.u64(b+24))+16;return new T.Color(r.f(o+4),r.f(o+8),r.f(o+12))}
+function fog(){scene.fog=fogColor&&$('fog').checked?new T.Fog(fogColor,num('fn')||0,num('ff')||60):null;paint()}
+// material animation (.ucurve): 32-byte keys {frame, rate, type, 1, value}; four curves (xyzw) per variable
+let curves={};
+function parseCurve(ab){
+ const r=rd(ab),n=r.u32(36),at=r.u64(88),list=[];
+ const names=[...new TextDecoder('latin1').decode(r.u8.subarray(at+n*32)).matchAll(/(?:[\x20-\x7e]\0){3,}/g)].map(m=>m[0].replace(/\0/g,''));
+ for(let i=0;i<n;i++){const o=at+i*32;if(r.u32(o+8)===1)continue;
+  if(r.f(o)===0||!list.length)list.push([]);list[list.length-1].push([r.f(o),r.d.getFloat64(o+16,true)])}
+ const vars=names.filter(s=>/^(BaseUV|MaterialStd|Emissive)/.test(s));
+ return {end:r.f(8),vars:Object.fromEntries(vars.map((v,i)=>[v,list.slice(i*4,i*4+4)]))};
+}
+const sample=(k,f)=>{if(!k?.length)return 0;let i=0;while(i+1<k.length&&k[i+1][0]<=f)i++;const a=k[i],b=k[i+1]||a;return a[1]+(b[1]-a[1])*(b[0]>a[0]?(f-a[0])/(b[0]-a[0]):0)};
+const curveOf=m=>m.userData.tf&&curves[m.userData.tf.mesh+'|'+m.userData.mat.toLowerCase()];
+const matLen=()=>$('ma').checked?Math.max(0,...meshes.map(m=>curveOf(m)?.end||0)):0;
+function matAnim(){
+ if(!$('ma').checked)return;
+ for(const m of meshes){const c=curveOf(m);if(!c)continue;
+  const f=t>c.end?t%c.end:t,mt=m.material,u=c.vars,scale=u.MaterialStdPreLightScale,off=u.BaseUVOffset,size=u.BaseUVScale;
+  if(scale){mt.userData.base=mt.userData.base||mt.color.clone();mt.color.copy(mt.userData.base).multiplyScalar(sample(scale[0],f))}
+  if(off&&mt.map){if(!mt.userData.own){mt.map=mt.map.clone();mt.map.needsUpdate=true;mt.userData.own=true}
+   mt.map.offset.set(sample(off[0],f),sample(off[1],f));if(size)mt.map.repeat.set(sample(size[0],f),sample(size[1],f))}}
+}
+function paint(){
+ const missing=new Set();
+ for(const m of meshes){const p=m.userData.tex||mdf[m.userData.mat],map=p?findTex(p):Object.values(tex)[0]||null;if(p&&!map)missing.add(p.split('/').pop());
+  const s=m.userData,ol=/^ol__/.test(s.mat);let mp=map||null;
+  if(mp&&s.cell){const c=map.cells||(map.cells={});if(!c[s.cell]){mp=c[s.cell]=map.clone();mp.offset.set((s.cell%2)/2,(s.cell>>1)/2);mp.needsUpdate=true}mp=c[s.cell]}
+  // outlines are inside-out shells, so only their front side may be drawn
+  const o={map:mp,color:map?0xffffff:0xaaaaaa,side:ol?T.FrontSide:T.DoubleSide,alphaTest:.05,skinning:!!m.isSkinnedMesh,vertexColors:!!(s.col&&(s.vc??mdf['vc:'+s.mat])&&$('vc').checked),wireframe:$('wf').checked};
+  const rank=Array.isArray(sel[s.g])?Math.max(0,sel[s.g].indexOf(s.v)):0;Object.assign(o,{polygonOffset:rank>0,polygonOffsetFactor:-2*rank,polygonOffsetUnits:-2*rank});m.renderOrder=rank;const blend=s.blend??mdf['blend:'+s.mat];if(blend){Object.assign(o,{transparent:true,depthWrite:false,alphaTest:0,blending:blend===2?T.AdditiveBlending:T.NormalBlending});m.renderOrder=blend}
+  // the game culls back faces, so walls between the camera and the room stay out of the way
+  if(s.tf)o.side=blend===1?T.DoubleSide:T.FrontSide; // flags are one-sided cards in a transparent material
+  m.material?.dispose();m.material=$('lit').checked&&!ol?new T.MeshLambertMaterial(o):new T.MeshBasicMaterial(o);if(s.tf&&!blend){m.material.alphaTest=.5;m.material.onBeforeCompile=sh=>{sh.fragmentShader=sh.fragmentShader.replace(/}\s*$/,'gl_FragColor.a=1.0;}')}}if(o.vertexColors)m.material.color.multiplyScalar(num('br')||1)}
+ if(helper)helper.visible=$('sk').checked;
+ mark();
+ $('info').textContent=(meshes.length?meshes.length+' part(s), '+bones.length+' bones, '+anims.length+' animation(s)':'No mesh loaded yet')+(missing.size?'\nAdd a PNG of: '+[...missing].join(', '):'');
+}
+function fit(){const b=new T.Box3();model.updateMatrixWorld(true);for(const m of meshes){m.geometry.computeBoundingBox();b.union(m.geometry.boundingBox.clone().applyMatrix4(m.matrixWorld))}
+ if(b.isEmpty())return;b.getCenter(tgt);const r=b.getSize(new T.Vector3()).length()/2;dist=r/Math.sin(cam.fov*Math.PI/360)*1.1;cam.near=dist/1000;cam.far=dist*100}
+let layers=[];
+const len=()=>Math.max(matLen(),follow()?gcam.end:0,+$('mlen').value||0,keys.length?keys[keys.length-1].f:0,cur?cur.frames:0,...layers.map(l=>anims[l.a]?.frames||0));
+// each animation loops over its own length, so a short one repeats under a longer one
+const at=(k,time)=>{let i=0;while(i+1<k.times.length&&k.times[i+1]<=time)i++;
+ const j=Math.min(i+1,k.vals.length-1),f=j>i?Math.max(0,Math.min(1,(time-k.times[i])/(k.times[j]-k.times[i]||1))):0,C=k.type===1?T.Quaternion:T.Vector3,x=new C().fromArray(k.vals[i]),y=new C().fromArray(k.vals[j]);
+ return k.type===1?x.slerp(y,f):x.lerp(y,f)};
+function apply(anim,mode,w,root){
+ const time=anim.frames&&t>anim.frames?t%anim.frames:t;
+ for(const k of anim.tracks){const n=bones.findIndex(b=>b.name.toLowerCase()===k.bone.toLowerCase());if(n<0||!k.vals.length)continue;
+  const b=bones[n];if(root){let o=b;while(o&&o.name!==root)o=o.parent;if(!o)continue}
+  const rest=bind[n][[0,1,2][k.type]],prop=[b.position,b.quaternion,b.scale][k.type];
+  if(mode==='moving'&&k.vals.every(v=>k.type===1?1-Math.abs(new T.Quaternion().fromArray(v).dot(rest))<1e-5:new T.Vector3().fromArray(v).distanceTo(rest)<1e-5))continue;
+  const v=at(k,time);
+  if(mode!=='add'){k.type===1?prop.slerp(v,w):prop.lerp(v,w)}
+  else if(k.type===1)prop.multiply(new T.Quaternion().slerp(rest.clone().invert().multiply(v),w));
+  else if(k.type===0)prop.addScaledVector(v.sub(rest),w);
+  else prop.multiply(v.divide(rest).subScalar(1).multiplyScalar(w).addScalar(1))}
+}
+function pose(){
+ bones.forEach((b,i)=>{b.position.copy(bind[i][0]);b.quaternion.copy(bind[i][1]);b.scale.copy(bind[i][2])});
+ if(cur)apply(cur,'all',1,'');
+ for(const l of layers)if(anims[l.a])apply(anims[l.a],l.mode,l.w,l.root);
+}
+function layerUI(){
+ $('layers').replaceChildren(...layers.map((l,i)=>{const row=document.createElement('div');row.className='row';
+  const sel=(opts,val,fn)=>{const s=document.createElement('select');for(const [v,n] of opts)s.add(new Option(n,v));s.value=val;s.onchange=()=>fn(s.value);row.append(s)};
+  row.append('Layer '+(i+1));
+  sel(anims.map((a,n)=>[n,a.name+' ('+a.frames+'f)']),l.a,v=>l.a=+v);
+  sel([['moving','Replace posed bones'],['all','Replace all bones'],['add','Add on top']],l.mode,v=>l.mode=v);
+  sel([['','Whole skeleton'],...bones.map(b=>[b.name,'From '+b.name+' down'])],l.root,v=>l.root=v);
+  const w=document.createElement('input');w.type='range';w.max=1;w.step=.01;w.value=l.w;w.title='Weight';w.oninput=()=>l.w=+w.value;
+  const x=document.createElement('button');x.textContent='Remove';x.onclick=()=>{layers.splice(i,1);layerUI()};
+  row.append(w,x);return row}));
+}
+$('add').onclick=()=>{if(!anims.length){alert('Load a .motlist first.');return}layers.push({a:0,mode:'moving',root:'',w:1});layerUI()};
+const num=i=>parseFloat($(i).value);
+const toMax=v=>[v.x,-v.z,v.y].map(n=>+(n*(num('unit')||100)).toFixed(3));
+const fromMax=p=>{const u=num('unit')||100,[x,y,z]=p.map(i=>(num(i)||0)/u);return new T.Vector3(x,z,-y)};
+function view(){const s=$('stage'),[w,h]=out||[s.clientWidth,s.clientHeight],pr=out?1:devicePixelRatio;if(gl.getPixelRatio()!==pr)gl.setPixelRatio(pr);gl.setSize(w,h,false);cam.aspect=w/h;
+ cam.fov=2*Math.atan(Math.tan((num('fov')||45)*Math.PI/360)/cam.aspect)*180/Math.PI;
+ cam.position.set(Math.sin(yaw)*Math.cos(pit),Math.sin(pit),Math.cos(yaw)*Math.cos(pit)).multiplyScalar(dist).add(tgt);
+ cam.near=dist/1000;cam.far=dist*100;cam.updateProjectionMatrix();cam.lookAt(tgt);cam.rotateZ((num('roll')||0)*Math.PI/180);
+ [...toMax(cam.position),...toMax(tgt),+(dist*(num('unit')||100)).toFixed(3)].forEach((v,i)=>{const e=$(['cx','cy','cz','tx','ty','tz','dolly'][i]);if(e!==document.activeElement)e.value=v})}
+function typed(){const pos=fromMax(['cx','cy','cz']);tgt.copy(fromMax(['tx','ty','tz']));const d=pos.sub(tgt);dist=d.length()||1e-4;pit=Math.asin(Math.max(-1,Math.min(1,d.y/dist)));yaw=Math.atan2(d.x,d.z)}
+['cx','cy','cz','tx','ty','tz'].forEach(i=>$(i).onchange=typed);
+$('dolly').onchange=()=>{const d=num('dolly')/(num('unit')||100);if(d>0)dist=d};
+// offsets move the point by that amount once, then return to 0, as in Max
+for(const i of ['cx','cy','cz','tx','ty','tz'])$('o'+i).onchange=()=>{view();$(i).value=(num(i)||0)+(num('o'+i)||0);$('o'+i).value=0;typed()};
+const PRESET={cx:-345.815,cy:-315.52,cz:52.144,tx:40,ty:17.1,tz:151.5,roll:0};
+const mine=()=>{for(const [i,v] of Object.entries(PRESET))$(i).value=v;typed()};
+$('mine').onclick=mine;
+let gcam=null,shownCam=null;
+// cameras look along -Z; a lone camera that faces away from the model (bg0001) is read as +Z
+function game(keepSize){if(!gcam)return;
+ if(gcam!==shownCam){shownCam=gcam;$('cf').max=gcam.end;$('cf').value=gcam.end}
+ const [P,R,F]=gcam.tracks,f0=+$('cf').value;
+ const q=new T.Quaternion().copy(at(R,f0)).normalize(),pos=at(P,f0),f=new T.Vector3(0,0,-1).applyQuaternion(q);
+ if(gcam.solo){const b=new T.Box3();meshes.forEach(m=>b.expandByObject(m));if(!b.isEmpty()&&b.getCenter(new T.Vector3()).sub(pos).dot(f)<0)f.negate()}
+ dist=5;tgt.copy(pos).addScaledVector(f,dist);yaw=Math.atan2(-f.x,-f.z);pit=Math.asin(Math.max(-1,Math.min(1,-f.y)));
+ const M=new T.Matrix4().lookAt(pos,tgt,new T.Vector3(0,1,0)),u=new T.Vector3(0,1,0).applyQuaternion(q);
+ const right=new T.Vector3().setFromMatrixColumn(M,0),up=new T.Vector3().setFromMatrixColumn(M,1);
+ $('roll').value=+(Math.atan2(-u.dot(right),u.dot(up))*180/Math.PI).toFixed(3);
+ $('fov').value=+(at(F,f0).x*180/Math.PI).toFixed(3);if(keepSize!==true){$('rw').value=1280;$('rh').value=768;shape()}}
+const follow=()=>gcam&&$('ac').checked;
+$('game').onclick=game;$('cf').oninput=()=>{if(follow()){play(false);t=+$('cf').value}else game()};$('ac').onchange=()=>{t=0;play(follow())};
+let out=null;
+const size=()=>{const w=Math.round(+$('rw').value),h=Math.round(+$('rh').value);return w>0&&h>0?[Math.min(w,8192),Math.min(h,8192)]:null};
+function shape(){const s=$('stage').style,z=size();s.aspectRatio=z?z[0]+'/'+z[1]:'';s.height=z?'auto':'';s.maxWidth=z?'calc(62vh * '+z[0]/z[1]+')':'';s.margin=z?'0 auto':''}
+$('rw').onchange=$('rh').onchange=shape;
+$('preset').onchange=e=>{[$('rw').value,$('rh').value]=e.target.value.split('x');shape()};
+function draw(){if(follow()){$('cf').max=gcam.end;$('cf').value=Math.min(t,gcam.end);shownCam=gcam;game(true)}swap();pose();matAnim();view();gl.render(scene,cam);$('sl').value=t;$('fl').textContent='frame '+t.toFixed(1)+' / '+len()}
+function loop(now){requestAnimationFrame(loop);const dt=Math.min(.1,(now-last)/1000);last=now;if(busy)return;
+ if(playing&&len()){t+=dt*(+$('fps').value||60);if(t>len()){if($('lp').checked)t%=len();else{t=len();play(false)}}}$('sl').max=len();draw()}
+const play=v=>{playing=v;$('pl').textContent=v?'Pause':'Play'};
+// reads stored and deflated zip entries with the browser's own decompressor
+async function unzip(file){
+ const r=rd(await file.arrayBuffer()),n=r.u8.length,out=[];
+ let e=n-22;while(e>=0&&r.u32(e)!==0x06054b50)e--;
+ if(e<0)throw Error('not a readable zip');
+ let p=r.u32(e+16);
+ for(let i=0;i<r.u16(e+10);i++){
+  const method=r.u16(p+10),size=r.u32(p+20),len=r.u16(p+28),at=r.u32(p+42),name=new TextDecoder().decode(r.u8.subarray(p+46,p+46+len)).split('/').pop();
+  p+=46+len+r.u16(p+30)+r.u16(p+32);
+  if(!name)continue;
+  const start=at+30+r.u16(at+26)+r.u16(at+28);let data=new Blob([r.u8.subarray(start,start+size)]);
+  if(method===8)data=await new Response(data.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob();
+  else if(method)throw Error(name+' uses an unsupported zip method');
+  out.push(new File([data],name))}
+ return out;
+}
+// a typed data: URL: zip entries carry no file type, and some browsers block or cannot sniff blob: images
+async function readImage(f,n){
+ const type=n.endsWith('.png')?'image/png':n.endsWith('.webp')?'image/webp':'image/jpeg';
+ const url=await new Promise((ok,no)=>{const fr=new FileReader();fr.onload=()=>ok(fr.result);fr.onerror=()=>no(Error('could not read the file'));fr.readAsDataURL(new Blob([f],{type}))});
+ const img=new Image();img.src=url;
+ try{await img.decode()}catch(e){throw Error('the browser could not decode this image ('+f.size+' bytes)')}
+ const x=new T.Texture(img);x.needsUpdate=true;return x;
+}
+async function load(input){
+ const errs=[],files=[],cams=[],used=[];let newCurve=false;
+ for(const f of input){try{files.push(...(/\.zip$/i.test(f.name)?await unzip(f):[f]))}catch(e){errs.push(f.name+': '+e.message)}}
+ files.sort((a,b)=>a.name.localeCompare(b.name));
+ let mesh=null,fresh=true,newCam=false,changed=false;
+ for(const f of files){const n=f.name.toLowerCase();try{
+  if(/\.(png|jpe?g|webp)$/.test(n)){const x=await readImage(f,n);x.flipY=false;x.wrapS=x.wrapT=T.RepeatWrapping;tex[key(n)]=x;continue}
+  const ab=await f.arrayBuffer(),h=new DataView(ab),a=h.getUint32(0,true),b=h.getUint32(4,true);
+  const base=n.replace(/\.(mesh|mdf2)\.\d+$/,'');
+   if(a===0x4853454d){mesh=lib[base]=parseMesh(ab);mesh.name=base;used.push(base);changed=true}
+   else if(a===0x4e4353){scn=parseScn(ab);changed=true}
+   else if(a===0x50494c43){const k=n.match(/^(.*?)_(xf.*?)_\d+_animation\.ucurve/);if(k){curves[k[1]+'|'+k[2]]=parseCurve(ab);$('ma').disabled=false;newCurve=true}}
+   else if(a===0x4c4f434d)setCol(parseMcol(ab));
+  else if(a===0x46444d){const d=parseMdf(ab);libMdf[base]=d;Object.assign(mdf,d);changed=true}
+  else if(b===0x74736c63){cams.push(...parseMcam(ab))}
+   else if(/fogdata.*user\.\d+$/.test(n)){fogColor=parseFog(ab);$('fog').disabled=false}
+   else if(b===0x74736c6d){const list=parseMotlist(ab);if(fresh){anims=[];cur=null;layers=[];layerUI();fresh=false}anims.push(...list)}
+  else if(b!==0x6b6e626d&&!/jmap|motbank|(pfb|user)\.\d+$/.test(n))errs.push(f.name+': not a supported file')
+ }catch(e){errs.push(f.name+': '+e.message)}}
+ // a mesh that the scene does not use is shown on its own
+ if(mesh&&scn&&!scn.some(o=>used.includes(o.mesh)))scn=null;
+ let built=false;
+ try{const subs=scn&&changed?sceneParts():[];
+  if(subs.length){build({subs,bones:[],scene:true});built=true}else if(mesh){build(mesh);built=true}}catch(e){errs.push(e.message)}
+ if(cams.length){gcam=cams[0];gcam.solo=cams.length===1;newCam=true;$('game').disabled=$('cam').disabled=false;
+  $('cam').replaceChildren(...cams.map((c,i)=>new Option(c.name,i)));$('cam').onchange=()=>{gcam=cams[$('cam').value];t=0;game()}}
+ if(newCam||built&&gcam)game();
+ if((newCurve||built)&&matLen())play(true);
+ $('an').replaceChildren(new Option('Bind pose',-1),...anims.map((a,i)=>new Option(a.name+' ('+a.frames+'f)',i)));
+ if(anims.length&&!cur){cur=anims[0]}
+ $('an').value=anims.indexOf(cur);$('sl').max=cur?cur.frames:0;paint();
+ if(errs.length)$('info').textContent+='\n'+errs.join('\n');
+}
+$('fi').onchange=e=>{load([...e.target.files]);e.target.value=''};
+document.ondragover=e=>e.preventDefault();document.ondrop=e=>{e.preventDefault();load([...e.dataTransfer.files])};
+$('an').onchange=e=>{cur=anims[e.target.value]||null;t=0;$('sl').max=cur?cur.frames:0};
+$('pl').onclick=()=>play(!playing);$('st').onclick=()=>{play(false);t=Math.min(len(),Math.floor(t)+1)};
+$('sl').oninput=e=>{play(false);t=+e.target.value};$('fit').onclick=fit;$('col').onchange=showCol;$('ma').onchange=paint;$('vc').onchange=$('br').onchange=paint;['fog','fn','ff'].forEach(i=>$(i).onchange=fog);['wf','sk','lit'].forEach(i=>$(i).onchange=paint);
+const cv=gl.domElement,pts=new Map();cv.oncontextmenu=e=>e.preventDefault();
+const zoom=f=>dist=Math.max(cam.near*5,dist*f);
+const pan=(x,y)=>{const k=dist/cv.clientHeight*.63;tgt.addScaledVector(new T.Vector3().setFromMatrixColumn(cam.matrix,0),-x*k).addScaledVector(new T.Vector3().setFromMatrixColumn(cam.matrix,1),y*k)};
+cv.onpointerdown=e=>{pts.set(e.pointerId,[e.clientX,e.clientY]);cv.setPointerCapture(e.pointerId)};
+cv.onpointerup=cv.onpointercancel=e=>pts.delete(e.pointerId);
+cv.onpointermove=e=>{const p=pts.get(e.pointerId);if(!p)return;const dx=e.clientX-p[0],dy=e.clientY-p[1];
+ if(pts.size>1){const q=[...pts].find(x=>x[0]!==e.pointerId)[1];zoom(Math.hypot(p[0]-q[0],p[1]-q[1])/(Math.hypot(e.clientX-q[0],e.clientY-q[1])||1));pan(dx/2,dy/2)}
+ else if(e.buttons&6)pan(dx,dy);else{yaw-=dx*.01;pit=Math.max(-1.55,Math.min(1.55,pit+dy*.01))}
+ pts.set(e.pointerId,[e.clientX,e.clientY])};
+let press=null;
+cv.addEventListener('pointerdown',e=>press=e.isPrimary&&e.button===0?[e.clientX,e.clientY]:null);
+cv.addEventListener('pointerup',e=>{if(!press)return;const moved=Math.hypot(e.clientX-press[0],e.clientY-press[1]);press=null;
+ if(moved<6){const m=pickAt(e.clientX,e.clientY);picked=m===picked?null:m;mark()}});
+cv.onwheel=e=>{e.preventDefault();zoom(Math.exp(e.deltaY*.0012))};
+const save=(blob,n)=>{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=n;a.click()};
+const blob=(type,q)=>new Promise(r=>cv.toBlob(r,type,q));
+$('png').onclick=async()=>{picked=null;mark();busy=true;out=size();draw();const b=await blob('image/png');out=null;busy=false;if(b)save(b,'model.png');else alert('That render size is too large for this browser.')};
+const u32=n=>[n&255,n>>8&255,n>>16&255,n>>>24],u24=n=>u32(n).slice(0,3),asc=s=>[...s].map(c=>c.charCodeAt(0));
+const cat=a=>{const o=new Uint8Array(a.reduce((s,x)=>s+x.length,0));let p=0;for(const x of a){o.set(x,p);p+=x.length}return o};
+const chunk=(id,d)=>cat([asc(id),u32(d.length),d,d.length&1?[0]:[]]);
+$('webp').onclick=async()=>{
+ if(!len()){alert('Pick an animation or tick Animate camera first.');return}
+ picked=null;mark();busy=true;out=size();const keep=t,fps=+$('ofps').value||30,step=(+$('fps').value||60)/fps,frames=[];let w,h;
+ try{for(t=0;t<len();t+=step){draw();w=cv.width;h=cv.height;const b=await blob('image/webp',.92);
+   if(b.type!=='image/webp')throw Error('This browser cannot encode WebP. Use Chrome or Edge.');
+   const u=new Uint8Array(await b.arrayBuffer()),parts=[];
+   for(let p=12;p+8<=u.length;){const id=String.fromCharCode(...u.subarray(p,p+4)),n=new DataView(u.buffer).getUint32(p+4,true);if(['ALPH','VP8 ','VP8L'].includes(id))parts.push(u.subarray(p,p+8+n+(n&1)));p+=8+n+(n&1)}
+   frames.push(chunk('ANMF',cat([[0,0,0,0,0,0],u24(w-1),u24(h-1),u24(Math.round(1000/fps)),[2],...parts])))}
+  const body=cat([asc('WEBP'),chunk('VP8X',cat([[18,0,0,0],u24(w-1),u24(h-1)])),chunk('ANIM',[0,0,0,0,0,0]),...frames]);
+  save(new Blob([cat([asc('RIFF'),u32(body.length),body])],{type:'image/webp'}),(follow()?gcam.name:cur?cur.name:'layers')+'.webp')
+ }catch(e){alert(e.message)}
+ t=keep;out=null;busy=false};
+paint();requestAnimationFrame(loop);
+</script></body></html>
