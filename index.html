@@ -697,4 +697,58 @@ load=async function(input){await loadWithRepeats(input);
  const states=[...stateSel.options].map(o=>o.value);
  if(states.length){if(!states.includes(chrState))chrState=states[0];stateSel.value=chrState}
 };
+// ---- part groups that replace each other, worked out from geometry and sequences (paste last) ----
+// Two groups are alternatives when the main piece of the smaller one sits where a piece with the
+// same material family sits in the other, and no sequence ever shows both at once.
+let rivals=new Map();
+const OVERLAP=.33;
+const boxOf=u=>{const lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9];for(let i=0;i<u.pos.length;i++){const c=i%3;lo[c]=Math.min(lo[c],u.pos[i]-1e-4);hi[c]=Math.max(hi[c],u.pos[i]+1e-4)}
+ return {lo,hi,n:u.idx.length,mat:u.mat.toLowerCase().replace(/_\d+$/,'')}};
+const volume=(lo,hi)=>[0,1,2].reduce((v,c)=>v*Math.max(0,hi[c]-lo[c]),1);
+const overlap=(a,b)=>{const i=volume(a.lo.map((v,c)=>Math.max(v,b.lo[c])),a.hi.map((v,c)=>Math.min(v,b.hi[c])));return i/(volume(a.lo,a.hi)+volume(b.lo,b.hi)-i)};
+function findRivals(){
+ const G=new Map();for(const m of meshes){const u=m.userData;if(u.tf||u.group===undefined)continue;if(!G.has(u.group))G.set(u.group,[]);G.get(u.group).push(boxOf(u))}
+ const together=new Set();
+ for(const q of Object.values(seqs[chrName]||{}))for(const f of new Set(q.parts.flatMap(p=>p.keys.map(k=>k[0])))){
+  const on=q.parts.filter(p=>stepAt(p.keys,f)).map(p=>p.id);for(const a of on)for(const b of on)together.add(a+' '+b)}
+ const out=new Map(),ids=[...G.keys()];
+ for(const a of ids)for(const b of ids){if(a>=b||together.has(a+' '+b))continue;
+  const [s,l]=G.get(a).length<=G.get(b).length?[G.get(a),G.get(b)]:[G.get(b),G.get(a)];
+  const main=s.reduce((x,y)=>y.n>x.n?y:x);
+  if(!l.some(p=>p.mat===main.mat&&overlap(main,p)>OVERLAP))continue;
+  for(const [x,y] of [[a,b],[b,a]]){if(!out.has(x))out.set(x,new Set());out.get(x).add(y)}}
+ return out;
+}
+const rivalBuild=build;
+build=function(M){
+ rivalBuild(M);rivals=findRivals();
+ if(!rivals.size)return;
+ // these replace the guessed hand and face switches; "Part groups" is the manual override
+ for(const m of meshes)if(rivals.has(m.userData.group))delete m.userData.g;
+ for(const e of [...$('vars').children])if(/^(Hand |Upper face shape|Mouth shape)/.test(e.textContent))e.remove();
+};
+const rivalSwap=swapParts;
+swapParts=function(){
+ rivalSwap();
+ if(!rivals.size)return;
+ const own=seqs[chrName]||{},no=cur&&(cur.name.match(/_(\d{4})/)||[])[1];
+ const read=q=>{const r=new Map();if(q){const f=t>q.end?t%q.end:t;for(const p of q.parts)r.set(p.id,!!stepAt(p.keys,f))}return r};
+ const now=read(follower.checked&&own[no]),say=read(talk&&own[talk]);
+ const lit=r=>[...r].filter(([,v])=>v).map(([id])=>id);
+ // resting order: what the lowest-numbered animations start with
+ const rest=Object.keys(own).sort().filter(n=>own[n].motion).flatMap(n=>own[n].parts.filter(p=>stepAt(p.keys,0)).map(p=>p.id));
+ const forced=new Map();for(const m of meshes){const u=m.userData;if(u.force!==undefined)forced.set(u.group,u.force)}
+ const shown=new Set(),all=[...rivals.keys()].sort((a,b)=>a-b);
+ for(const id of lit(forced))if(rivals.has(id))shown.add(id);
+ for(const id of [...lit(say),...lit(now),...rest,...all]){
+  if(!rivals.has(id)||forced.get(id)===false||(now.get(id)===false&&!say.get(id)))continue;
+  if(![...rivals.get(id)].some(o=>shown.has(o)))shown.add(id)}
+ const gone=new Set(hidden.flat());
+ for(const m of meshes){const u=m.userData;if(u.tf||!rivals.has(u.group))continue;
+  // a piece that is off by default (sweat and the like) still needs its group to be asked for
+  const extra=/^offA/.test(u.mat)&&!now.get(u.group)&&!say.get(u.group);
+  m.visible=!gone.has(m)&&(u.force??(shown.has(u.group)&&!extra));
+  if(u.box)u.box.checked=m.visible}
+ for(const [c,list] of groupBoxes)c.checked=list.some(m=>m.visible);
+};
 </script></body></html>
