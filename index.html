@@ -221,7 +221,7 @@ $('all').onclick=()=>{const l=hidden.flat();hidden=[];show(l,true)};
 addEventListener('keydown',e=>{if(/INPUT|SELECT/.test(e.target.tagName)&&e.target.type!=='checkbox')return;
  if(e.key==='h'||e.key==='H'||e.key==='Delete')hide();if(e.key==='Escape'){picked=null;mark()}});
 let syncs=[],keys=[],shown=null,initial=null;
-const snap=()=>({sel:JSON.stringify(sel),parts:meshes.map(m=>[m.userData.on,m.userData.cell||0])});
+let snap=()=>({sel:JSON.stringify(sel),parts:meshes.map(m=>[m.userData.on,m.userData.cell||0])});
 function restore(k){sel=JSON.parse(k.sel);k.parts.forEach(([on,cell],i)=>{const u=meshes[i].userData;u.on=on;u.cell=cell;if(u.box)u.box.checked=on});syncs.forEach(f=>f());picked=null;vis();paint()}
 // the latest key at or before the current frame decides which pieces show
 function swap(){let i=0;while(i+1<keys.length&&keys[i+1].f<=t+1e-6)i++;const k=keys[i];if(k&&k!==shown){shown=k;restore(k.s)}}
@@ -243,7 +243,7 @@ function build(M){
  meshes=M.subs.map(s=>{const g=new T.BufferGeometry(),A=(n,a,k)=>g.setAttribute(n,new T.BufferAttribute(a,k));
   A('position',s.pos,3);A('normal',s.nor,3);A('uv',s.uv,2);if(s.col)A('color',s.col,3);g.setIndex(new T.BufferAttribute(s.idx,1));
   let m;if(s.skin&&skel){A('skinIndex',s.si,4);A('skinWeight',s.sw,4);m=new T.SkinnedMesh(g);model.add(m);m.bind(skel,new T.Matrix4());m.frustumCulled=false}else{m=new T.Mesh(g);model.add(m)}
-  s.on=!/^offA/.test(s.mat)&&!s.off&&!(M.name==='chr721'&&[6,7,12,20,21,23,24,25,26,27,28].includes(M.subs.indexOf(s)+1));m.userData=s;if(s.tf){m.position.fromArray(s.tf.pos);m.quaternion.fromArray(s.tf.rot);m.scale.fromArray(s.tf.scale)}return m});
+  s.on=!/^offA/.test(s.mat)&&!s.off;m.userData=s;if(s.tf){m.position.fromArray(s.tf.pos);m.quaternion.fromArray(s.tf.rot);m.scale.fromArray(s.tf.scale)}return m});
  if(M.scene){sel={};syncs=[];$('vars').replaceChildren()}else variants();
  if(bones.length){helper=new T.SkeletonHelper(model);helper.material.depthTest=false;scene.add(helper)}
  $('parts').replaceChildren(...meshes.map((m,i)=>{const l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';m.userData.box=c;c.checked=m.userData.on;c.onchange=()=>{m.userData.on=c.checked;vis()};l.append(c,' Part '+(i+1)+' ('+(m.userData.label?m.userData.label+', ':'')+m.userData.mat+')');return l}));
@@ -297,7 +297,7 @@ function paint(){
   const s=m.userData,ol=/^ol__/.test(s.mat);let mp=map||null;
   if(mp&&s.cell){const c=map.cells||(map.cells={});if(!c[s.cell]){mp=c[s.cell]=map.clone();mp.offset.set((s.cell%2)/2,(s.cell>>1)/2);mp.needsUpdate=true}mp=c[s.cell]}
   // outlines are inside-out shells, so only their front side may be drawn
-  const o={map:mp,color:map?0xffffff:0xaaaaaa,side:ol?T.FrontSide:T.DoubleSide,alphaTest:.05,skinning:!!m.isSkinnedMesh,vertexColors:!!(s.col&&(s.vc??mdf['vc:'+s.mat])&&$('vc').checked),wireframe:$('wf').checked};
+  const o={map:mp,color:map?0xffffff:0xaaaaaa,side:(s.blend??mdf['blend:'+s.mat])?T.DoubleSide:T.FrontSide,alphaTest:.05,skinning:!!m.isSkinnedMesh,vertexColors:!!(s.col&&(s.vc??mdf['vc:'+s.mat])&&$('vc').checked),wireframe:$('wf').checked};
   const rank=Array.isArray(sel[s.g])?Math.max(0,sel[s.g].indexOf(s.v)):0;Object.assign(o,{polygonOffset:rank>0,polygonOffsetFactor:-2*rank,polygonOffsetUnits:-2*rank});m.renderOrder=rank;const blend=s.blend??mdf['blend:'+s.mat];if(blend){Object.assign(o,{transparent:true,depthWrite:false,alphaTest:0,blending:blend===2?T.AdditiveBlending:T.NormalBlending});m.renderOrder=blend}
   // the game culls back faces, so walls between the camera and the room stay out of the way
   if(s.tf)o.side=blend===1?T.DoubleSide:T.FrontSide; // flags are one-sided cards in a transparent material
@@ -542,7 +542,10 @@ function parseSeq(ab){
  const parts=[];let motion=false;
  for(let i=0;i<np;i++){const n=name(i);if(n==='MotionNo')motion=true;
   if(n==='PartsEnable'&&name(i+1)==='PartsNum')parts.push({id:keys(i+1)[0][1],keys:keys(i)})}
- return {end:r.f(8),parts,motion};
+ // face UV offsets (cMaterialCtrl)
+ const uvs=[],kd=i=>{const out=[];for(let j=first(i);j<nk;j++){const o=K+j*32;out.push([r.f(o),r.d.getFloat64(o+16,true)]);if(r.u32(o+8)===1)break}return out};
+ for(let i=0;i<np-1;i++)if(name(i)==='ControlId'&&name(i+1)==='BaseUVOffset')uvs.push({id:keys(i)[0][1],x:kd(first(i+1)),y:kd(first(i+1)+1)});
+ return {end:r.f(8),parts,motion,uvs};
 }
 // keep each submesh's part-group number
 const baseParse=parseMesh;
@@ -556,17 +559,46 @@ const talkSel=document.createElement('select');talkSel.add(new Option('Off',''))
 label('Talking mouth ',talkSel);
 talkSel.onchange=()=>{talk=talkSel.value;t=0;vis();if(len())play(true)};
 follower.onchange=()=>vis();
+// default state: each group's value at the start of the lowest-numbered animation that lists it
+function defaults(own){const d=new Map();
+ for(const n of Object.keys(own).sort()){const q=own[n];if(q.motion)for(const p of q.parts)if(!d.has(p.id))d.set(p.id,!!stepAt(p.keys,0))}
+ return d}
 function swapParts(){
- if(!follower.checked&&!talk)return;
  const own=seqs[chrName]||{},no=cur&&(cur.name.match(/_(\d{4})/)||[])[1];
- const state=new Map(),apply=s=>{if(!s)return;const f=t>s.end?t%s.end:t;for(const p of s.parts)state.set(p.id,!!stepAt(p.keys,f))};
+ const state=defaults(own),apply=q=>{if(!q)return;const f=t>q.end?t%q.end:t;for(const p of q.parts)state.set(p.id,!!stepAt(p.keys,f))};
  if(follower.checked)apply(own[no]);
- const mouths=new Set(meshes.filter(m=>/FCE_[25]/.test(m.userData.mat)).map(m=>m.userData.group));
- if(talk&&own[talk]){mouths.forEach(id=>state.set(id,false));apply(own[talk])}
- const gone=new Set(hidden.flat());
+ if(talk&&own[talk]){for(const m of meshes)if(/FCE_[25]/.test(m.userData.mat))state.set(m.userData.group,false);apply(own[talk])}
+ const gone=new Set(hidden.flat()),driven=Object.keys(own).length>0;
  for(const m of meshes){const u=m.userData;if(u.tf)continue;
-  m.visible=!gone.has(m)&&(state.has(u.group)?state.get(u.group):u.on&&(!u.g||[].concat(sel[u.g]).includes(u.v)))}
+  const auto=state.has(u.group)?state.get(u.group):driven&&!/^offA/.test(u.mat)?true:u.on&&(!u.g||[].concat(sel[u.g]).includes(u.v));
+  m.visible=!gone.has(m)&&(u.force??auto);
+  if(u.box&&u.box.checked!==m.visible)u.box.checked=m.visible}
+ for(const [c,list] of groupBoxes)c.checked=list.some(m=>m.visible);
+ for(const e of $('vars').children)if(/^(Hand|Upper face shape|Mouth shape)/.test(e.textContent))e.style.display=driven?'none':'';
 }
+// one switch per part group, as numbered in the mesh file
+let groupBoxes=[];
+const groupPanel=document.createElement('details'),groupRow=document.createElement('div');groupRow.className='row';
+groupPanel.innerHTML='<summary>Part groups</summary>';groupPanel.append(groupRow);$('parts').parentNode.before(groupPanel);
+function groupUI(){
+ const groups=new Map();for(const m of meshes){const u=m.userData;if(u.tf)continue;
+  if(!groups.has(u.group))groups.set(u.group,[]);groups.get(u.group).push(m);
+  u.box.onchange=()=>{u.force=u.box.checked}}
+ const auto=document.createElement('button');auto.textContent='Back to automatic';auto.onclick=()=>meshes.forEach(m=>delete m.userData.force);
+ groupBoxes=[];
+ groupRow.replaceChildren(auto,...[...groups].map(([id,list])=>{const l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';
+  c.onchange=()=>list.forEach(m=>m.userData.force=c.checked);groupBoxes.push([c,list]);
+  l.append(c,' Group '+id+' ('+[...new Set(list.map(m=>m.userData.mat))].join(', ')+')');return l}));
+}
+const buildBefore=build;
+build=function(M){buildBefore(M);groupUI()};
+// hiding a part hides its whole group, so outlines go with their skin
+hide=function(){if(!picked)return;const u=picked.userData;
+ const list=meshes.filter(m=>m===picked||(!u.tf&&m.userData.group===u.group&&m.visible));hidden.push(list);picked=null;mark()};
+$('hide').onclick=hide;
+const snapBefore=snap,restoreBefore=restore;
+snap=()=>({...snapBefore(),force:meshes.map(m=>m.userData.force)});
+restore=function(k){restoreBefore(k);(k.force||[]).forEach((v,i)=>meshes[i].userData.force=v)};
 const lenBefore=matLen;
 matLen=()=>Math.max(lenBefore(),talk&&seqs[chrName]?.[talk]?.end||0);
 const animBefore=matAnim;
@@ -608,4 +640,18 @@ load=async function(input){
  }
  await loadUncropped(rest);cropPadded();paint();
 };
+// ---- face expression per pose. Control numbers inferred from chr721: 1 pupils, 2 upper face, 3 and 6 mouths
+const UV_ID=[[/R__eye$/i,1],[/FCE_1$/i,2],[/FCE_2$/i,3],[/FCE_5$/i,6]];
+function faceUV(){
+ const own=seqs[chrName]||{},no=cur&&(cur.name.match(/_(\d{4})/)||[])[1],at=new Map();
+ const apply=q=>{if(!q)return;const f=t>q.end?t%q.end:t;for(const u of q.uvs)at.set(u.id,[stepAt(u.x,f),stepAt(u.y,f)])};
+ if(follower.checked)apply(own[no]);
+ if(talk)apply(own[talk]);
+ for(const m of meshes){const hit=UV_ID.find(([re])=>re.test(m.userData.mat)),mt=m.material;if(!hit||!mt.map||m.userData.tf)continue;
+  const c=m.userData.cell||0,o=at.get(hit[1])||[(c%2)/2,(c>>1)/2];
+  if(!mt.userData.own){mt.map=mt.map.clone();mt.map.needsUpdate=true;mt.userData.own=true}
+  mt.map.offset.set(o[0],o[1])}
+}
+const animBeforeUV=matAnim;
+matAnim=function(){animBeforeUV();faceUV()};
 </script></body></html>
