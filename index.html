@@ -243,7 +243,7 @@ function build(M){
  meshes=M.subs.map(s=>{const g=new T.BufferGeometry(),A=(n,a,k)=>g.setAttribute(n,new T.BufferAttribute(a,k));
   A('position',s.pos,3);A('normal',s.nor,3);A('uv',s.uv,2);if(s.col)A('color',s.col,3);g.setIndex(new T.BufferAttribute(s.idx,1));
   let m;if(s.skin&&skel){A('skinIndex',s.si,4);A('skinWeight',s.sw,4);m=new T.SkinnedMesh(g);model.add(m);m.bind(skel,new T.Matrix4());m.frustumCulled=false}else{m=new T.Mesh(g);model.add(m)}
-  s.on=!/^offA/.test(s.mat)&&!s.off;m.userData=s;if(s.tf){m.position.fromArray(s.tf.pos);m.quaternion.fromArray(s.tf.rot);m.scale.fromArray(s.tf.scale)}return m});
+  s.on=!/^offA/.test(s.mat)&&!s.off&&!(M.name==='chr721'&&[6,7,12,20,21,23,24,25,26,27,28].includes(M.subs.indexOf(s)+1));m.userData=s;if(s.tf){m.position.fromArray(s.tf.pos);m.quaternion.fromArray(s.tf.rot);m.scale.fromArray(s.tf.scale)}return m});
  if(M.scene){sel={};syncs=[];$('vars').replaceChildren()}else variants();
  if(bones.length){helper=new T.SkeletonHelper(model);helper.material.depthTest=false;scene.add(helper)}
  $('parts').replaceChildren(...meshes.map((m,i)=>{const l=document.createElement('label'),c=document.createElement('input');c.type='checkbox';m.userData.box=c;c.checked=m.userData.on;c.onchange=()=>{m.userData.on=c.checked;vis()};l.append(c,' Part '+(i+1)+' ('+(m.userData.label?m.userData.label+', ':'')+m.userData.mat+')');return l}));
@@ -282,7 +282,7 @@ function parseCurve(ab){
 }
 const sample=(k,f)=>{if(!k?.length)return 0;let i=0;while(i+1<k.length&&k[i+1][0]<=f)i++;const a=k[i],b=k[i+1]||a;return a[1]+(b[1]-a[1])*(b[0]>a[0]?(f-a[0])/(b[0]-a[0]):0)};
 const curveOf=m=>m.userData.tf&&curves[m.userData.tf.mesh+'|'+m.userData.mat.toLowerCase()];
-const matLen=()=>$('ma').checked?Math.max(0,...meshes.map(m=>curveOf(m)?.end||0)):0;
+let matLen=()=>$('ma').checked?Math.max(0,...meshes.map(m=>curveOf(m)?.end||0)):0;
 function matAnim(){
  if(!$('ma').checked)return;
  for(const m of meshes){const c=curveOf(m);if(!c)continue;
@@ -477,4 +477,135 @@ $('webp').onclick=async()=>{
  }catch(e){alert(e.message)}
  t=keep;out=null;busy=false};
 paint();requestAnimationFrame(loop);
+
+// ---- character material animation (.ucurve) ----
+const chrCurves={};let chrName='',chrState='00_base';
+const CHR_RE=/^(.*?)_((?:on|off)[ra]__.+?)_(\d\d_\w+?)\.ucurve\.\d+$/;
+function parseChrCurve(ab){
+ const r=rd(ab),n=r.u32(36),at=r.u64(88),all=[];
+ const names=[...new TextDecoder('latin1').decode(r.u8.subarray(at+n*32)).matchAll(/(?:[\x20-\x7e]\0){3,}/g)].map(m=>m[0].replace(/\0/g,''));
+ for(let i=0;i<n;i++){const o=at+i*32;if(r.f(o)===0||!all.length)all.push([]);all[all.length-1].push([r.f(o),r.d.getFloat64(o+16,true)])}
+ const real=all.filter(k=>k.length>1),vars=names.filter(s=>/^(BaseColor|BaseUV|MaterialStd|Emissive)/.test(s));
+ return {end:r.f(8),vars:Object.fromEntries(vars.map((v,i)=>[v,real.slice(i*4,i*4+4)]))};
+}
+const chrSet=m=>!m.userData.tf&&chrCurves[chrName+'|'+m.userData.mat.toLowerCase()];
+// the chosen state, or the only one a material has (the sweat has its own)
+const chrCurve=m=>{const s=chrSet(m);if(!s)return;const k=Object.keys(s);return s[chrState]||(k.length===1?s[k[0]]:null)};
+const moves=c=>c&&Object.values(c.vars).some(v=>v.some(k=>k.some(p=>p[1]!==k[0][1])));
+const sceneLen=matLen;
+matLen=()=>$('ma').checked?Math.max(sceneLen(),0,...meshes.map(m=>{const c=chrCurve(m);return moves(c)?c.end:0})):0;
+const sceneAnim=matAnim;
+matAnim=function(){
+ sceneAnim();
+ for(const m of meshes){if(!chrSet(m))continue;
+  const c=$('ma').checked?chrCurve(m):null,u=c?c.vars:{},f=c?(t>c.end?t%c.end:t):0,mt=m.material;
+  mt.color.set(m===picked?0x55aaff:mt.map?0xffffff:0xaaaaaa);
+  if(mt.vertexColors)mt.color.multiplyScalar(num('br')||1);
+  const col=u.BaseColor,off=u.BaseUVOffset,size=u.BaseUVScale;
+  if(col)mt.color.multiply(new T.Color(sample(col[0],f),sample(col[1],f),sample(col[2],f)));
+  if(mt.transparent)mt.opacity=col?sample(col[3],f):1;
+  if(off&&mt.map){if(!mt.userData.own){mt.map=mt.map.clone();mt.map.needsUpdate=true;mt.userData.own=true}
+   mt.map.offset.set(sample(off[0],f),sample(off[1],f));if(size)mt.map.repeat.set(sample(size[0],f),sample(size[1],f))}
+ }
+};
+const stateBox=document.createElement('label'),stateSel=document.createElement('select');
+stateBox.append('Material state ',stateSel);stateBox.hidden=true;$('ma').parentNode.after(stateBox);
+stateSel.onchange=()=>{chrState=stateSel.value;t=0;paint();if(matLen())play(true)};
+const baseBuild=build;
+build=function(M){chrName=M.name||'';baseBuild(M)};
+const baseLoad=load;
+load=async function(input){
+ const rest=[],errs=[];let found=false;
+ for(const f of input){
+  let list=[f];
+  if(/\.zip$/i.test(f.name)){try{list=await unzip(f)}catch(e){rest.push(f);continue}}
+  for(const x of list){const k=x.name.toLowerCase().match(CHR_RE);
+   if(!k){rest.push(x);continue}
+   try{(chrCurves[k[1]+'|'+k[2]]||={})[k[3]]=parseChrCurve(await x.arrayBuffer());found=true}catch(e){errs.push(x.name+': '+e.message)}}
+ }
+ await baseLoad(rest);
+ if(found){
+  const states=[...new Set(Object.values(chrCurves).flatMap(Object.keys))].sort();
+  stateSel.replaceChildren(...states.map(s=>new Option(s,s)));stateSel.value=chrState;
+  stateBox.hidden=false;$('ma').disabled=false;
+ }
+ if(matLen())play(true);
+ if(errs.length)$('info').textContent+='\n'+errs.join('\n');
+};
+// ---- mesh swaps from motion/seq/*_game.ucurve (paste after material-anim.js) ----
+const seqs={};let talk='';
+const SEQ_RE=/^(.*?)_(\d{4})_game\.ucurve\.\d+$/;
+function parseSeq(ab){
+ const r=rd(ab),np=r.u32(32),nk=r.u32(36),P=r.u64(80),K=r.u64(88),ps=(K-P)/np,A=K+nk*32;
+ const name=i=>r.str(A+r.u32(P+i*ps+16)),first=i=>r.u32(P+i*ps+32);
+ const keys=i=>{const out=[];for(let j=first(first(i)+1);j<nk;j++){const o=K+j*32;out.push([r.f(o),r.u32(o+16)]);if(r.u32(o+8)===1)break}return out};
+ const parts=[];let motion=false;
+ for(let i=0;i<np;i++){const n=name(i);if(n==='MotionNo')motion=true;
+  if(n==='PartsEnable'&&name(i+1)==='PartsNum')parts.push({id:keys(i+1)[0][1],keys:keys(i)})}
+ return {end:r.f(8),parts,motion};
+}
+// keep each submesh's part-group number
+const baseParse=parseMesh;
+parseMesh=function(ab){const M=baseParse(ab),r=rd(ab),g=r.u64(r.u64(32)+64),list=r.u64(g+8);let s=0;
+ for(let j=0;j<r.u8at(g);j++){const mm=r.u64(list+j*8);for(let k=0;k<r.u8at(mm+1);k++)M.subs[s++].group=r.u8at(mm)}return M};
+const stepAt=(k,f)=>{let v=k[0][1];for(const [x,y] of k)if(x<=f+1e-4)v=y;return v};
+const label=(text,el)=>{const l=document.createElement('label');l.append(text,el);$('ma').parentNode.after(l);return l};
+const follower=document.createElement('input');follower.type='checkbox';follower.checked=true;
+label(' Animation mesh swaps',follower).prepend(follower);
+const talkSel=document.createElement('select');talkSel.add(new Option('Off',''));
+label('Talking mouth ',talkSel);
+talkSel.onchange=()=>{talk=talkSel.value;t=0;vis();if(len())play(true)};
+follower.onchange=()=>vis();
+function swapParts(){
+ if(!follower.checked&&!talk)return;
+ const own=seqs[chrName]||{},no=cur&&(cur.name.match(/_(\d{4})/)||[])[1];
+ const state=new Map(),apply=s=>{if(!s)return;const f=t>s.end?t%s.end:t;for(const p of s.parts)state.set(p.id,!!stepAt(p.keys,f))};
+ if(follower.checked)apply(own[no]);
+ const mouths=new Set(meshes.filter(m=>/FCE_[25]/.test(m.userData.mat)).map(m=>m.userData.group));
+ if(talk&&own[talk]){mouths.forEach(id=>state.set(id,false));apply(own[talk])}
+ const gone=new Set(hidden.flat());
+ for(const m of meshes){const u=m.userData;if(u.tf)continue;
+  m.visible=!gone.has(m)&&(state.has(u.group)?state.get(u.group):u.on&&(!u.g||[].concat(sel[u.g]).includes(u.v)))}
+}
+const lenBefore=matLen;
+matLen=()=>Math.max(lenBefore(),talk&&seqs[chrName]?.[talk]?.end||0);
+const animBefore=matAnim;
+matAnim=function(){animBefore();swapParts()};
+const loadBefore=load;
+load=async function(input){
+ const rest=[],errs=[];
+ for(const f of input){
+  let list=[f];
+  if(/\.zip$/i.test(f.name)){try{list=await unzip(f)}catch(e){rest.push(f);continue}}
+  for(const x of list){const k=x.name.toLowerCase().match(SEQ_RE);
+   if(!k){rest.push(x);continue}
+   try{(seqs[k[1]]||={})[k[2]]=parseSeq(await x.arrayBuffer())}catch(e){errs.push(x.name+': '+e.message)}}
+ }
+ await loadBefore(rest);
+ // talking loops have no body motion and change mouth pieces only
+ const loops=Object.entries(seqs[chrName]||{}).filter(([,s])=>!s.motion&&s.parts.length&&s.parts.some(p=>p.keys.some(k=>k[1]!==p.keys[0][1])));
+ talkSel.replaceChildren(new Option('Off',''),...loops.map(([n])=>new Option(n,n)).sort((a,b)=>a.value.localeCompare(b.value)));
+ talkSel.value=talk;
+ if(errs.length)$('info').textContent+='\n'+errs.join('\n');
+};
+// ---- converted PNGs can carry row padding: crop them to the size stored in the .tex ----
+const texSize={};
+function cropPadded(){
+ for(const [k,[w,h]] of Object.entries(texSize)){const x=tex[k];if(!x||!(x.image.width>w)||x.image.height<h)continue;
+  const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(x.image,0,0);x.image=c;x.needsUpdate=true;delete x.cells}
+}
+const loadUncropped=load;
+load=async function(input){
+ const rest=[];
+ for(const f of input){
+  let list=[f];
+  if(/\.zip$/i.test(f.name)){try{list=await unzip(f)}catch(e){rest.push(f);continue}}
+  for(const x of list){
+   if(!/\.tex\.\d+$/i.test(x.name)){rest.push(x);continue}
+   const d=new DataView(await x.slice(0,12).arrayBuffer());
+   if(d.byteLength===12&&d.getUint32(0,true)===0x584554)texSize[key(x.name)]=[d.getUint16(8,true),d.getUint16(10,true)];
+  }
+ }
+ await loadUncropped(rest);cropPadded();paint();
+};
 </script></body></html>
