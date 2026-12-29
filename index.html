@@ -27,7 +27,7 @@ fieldset{border:.5px solid var(--b);padding:4px 8px}fieldset label{display:flex;
 <div class="row"><label>FOV (horizontal) <input type="number" step="any" id="fov" value="45" min="1" max="170"></label><label>Max units per model unit <input type="number" step="any" id="unit" value="100"></label></div>
 <div class="row" id="vars"></div>
 <div class="row"><button id="key">Add swap at this frame</button><label>Timeline length <input type="number" id="mlen" value="0" min="0"></label></div><div class="row" id="keys"></div><details style="margin-top:10px"><summary>Scene objects</summary><div class="row" id="objects"></div></details><details style="margin-top:10px"><summary>Parts</summary><div class="row" id="parts"></div></details></div>
-<div class="card"><div class="row" style="margin:0"><label>Render size <input type="number" id="rw" min="16" max="8192" placeholder="auto"> × <input type="number" id="rh" min="16" max="8192" placeholder="auto"></label><select id="preset"><option value="x">Window size</option><option value="640x480">640×480</option><option value="1280x720">1280×720</option><option value="1920x1080">1920×1080</option><option value="3840x2160">3840×2160</option><option value="1024x1024">1024×1024</option></select><button id="png">Current frame → PNG</button><button id="webp">Animation → WebP</button><label>Output FPS <input type="number" id="ofps" value="30" min="1"></label></div></div>
+<div class="card"><div class="row" style="margin:0"><label>Render size <input type="number" id="rw" min="16" max="8192" placeholder="auto"> × <input type="number" id="rh" min="16" max="8192" placeholder="auto"></label><select id="preset"><option value="x">Window size</option><option value="640x480">640×480</option><option value="1280x720">1280×720</option><option value="1920x1080">1920×1080</option><option value="3840x2160">3840×2160</option><option value="1024x1024">1024×1024</option></select><button id="png">Current frame → PNG</button><select id="vfmt"><option value="webp">WebP (transparent)</option><option value="gif">GIF</option><option value="mp4">MP4</option></select><button id="webp">Render animation</button><label>Anti-alias <select id="aa"><option value="1">Off</option><option value="2" selected>2×</option><option value="4">4×</option></select></label><label>Output FPS <input type="number" id="ofps" value="30" min="1"></label></div></div>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
@@ -194,7 +194,7 @@ function variants(){
   for(let i=0;i<=n;i++){const x=document.createElement('button'),mark=()=>{const on=sel[g].includes(i);x.setAttribute('aria-pressed',on);x.style.background=on?'var(--t)':'';x.style.color=on?'var(--p)':''};
    x.textContent=i+1;x.onclick=()=>{sel[g]=sel[g].includes(i)?sel[g].filter(k=>k!==i):[...sel[g],i];mark();vis();paint()};mark();syncs.push(mark);row.append(x)}
   $('vars').append(row)}
- // face and eye textures are 2x2 atlases of expressions
+ // face and eye textures are 2x2 atlases of expressions or maybe more iirc
  for(const [label,re] of [['Eyes and brows',/FCE_1/],['Mouth',/FCE_[25]/],['Pupils',/R__eye/]]){const ms=meshes.filter(m=>re.test(m.userData.mat));
   if(ms.length){const s=pick(label,['1','2','3','4'],0,v=>{ms.forEach(m=>m.userData.cell=v);paint()});syncs.push(()=>s.value=ms[0].userData.cell||0)}}
 }
@@ -252,7 +252,7 @@ function build(M){
  const b=new T.Box3().setFromObject(model).expandByScalar(.5),u=num('unit')||100;
  if(!M.scene&&b.containsPoint(new T.Vector3(PRESET.tx/u,PRESET.tz/u,-PRESET.ty/u)))mine();
 }
-// exact name first, then ignore the gsN_ game prefix
+// exact name first, then ignore the gsN_ game prefix,
 function findTex(p){const k=key(p),bare=n=>n.replace(/^gs\d+_/,'');
  return tex[k]||tex[Object.keys(tex).find(n=>bare(n)===bare(k))]}
 let lib={},libMdf={},scn=null,col=null;
@@ -346,7 +346,7 @@ $('add').onclick=()=>{if(!anims.length){alert('Load a .motlist first.');return}l
 const num=i=>parseFloat($(i).value);
 const toMax=v=>[v.x,-v.z,v.y].map(n=>+(n*(num('unit')||100)).toFixed(3));
 const fromMax=p=>{const u=num('unit')||100,[x,y,z]=p.map(i=>(num(i)||0)/u);return new T.Vector3(x,z,-y)};
-function view(){const s=$('stage'),[w,h]=out||[s.clientWidth,s.clientHeight],pr=out?1:devicePixelRatio;if(gl.getPixelRatio()!==pr)gl.setPixelRatio(pr);gl.setSize(w,h,false);cam.aspect=w/h;
+function view(){const s=$('stage'),[w,h]=out||[s.clientWidth,s.clientHeight],pr=out?superSample():devicePixelRatio;if(gl.getPixelRatio()!==pr)gl.setPixelRatio(pr);gl.setSize(w,h,false);cam.aspect=w/h;
  cam.fov=2*Math.atan(Math.tan((num('fov')||45)*Math.PI/360)/cam.aspect)*180/Math.PI;
  cam.position.set(Math.sin(yaw)*Math.cos(pit),Math.sin(pit),Math.cos(yaw)*Math.cos(pit)).multiplyScalar(dist).add(tgt);
  cam.near=dist/1000;cam.far=dist*100;cam.updateProjectionMatrix();cam.lookAt(tgt);cam.rotateZ((num('roll')||0)*Math.PI/180);
@@ -459,22 +459,51 @@ cv.addEventListener('pointerup',e=>{if(!press)return;const moved=Math.hypot(e.cl
  if(moved<6){const m=pickAt(e.clientX,e.clientY);picked=m===picked?null:m;mark()}});
 cv.onwheel=e=>{e.preventDefault();zoom(Math.exp(e.deltaY*.0012))};
 const save=(blob,n)=>{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=n;a.click()};
-const blob=(type,q)=>new Promise(r=>cv.toBlob(r,type,q));
-$('png').onclick=async()=>{picked=null;mark();busy=true;out=size();draw();const b=await blob('image/png');out=null;busy=false;if(b)save(b,'model.png');else alert('That render size is too large for this browser.')};
+// exports are drawn larger, then scaled down, which smooths every edge (cut-outs included)
+const superSample=()=>Math.max(1,Math.min(+$('aa').value,Math.floor(gl.capabilities.maxTextureSize/Math.max(...out))));
+const blob=(type,q)=>new Promise(r=>{
+ let c=cv;
+ if(out){let k=superSample();while(k>1){k/=2;const d=document.createElement('canvas');d.width=Math.round(out[0]*k);d.height=Math.round(out[1]*k);
+  const x=d.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(c,0,0,d.width,d.height);c=d}}
+ c.toBlob(r,type,q)});
+const exportSize=()=>size()||[cv.clientWidth,cv.clientHeight].map(v=>Math.round(v*devicePixelRatio));
+$('png').onclick=async()=>{picked=null;mark();busy=true;out=exportSize();draw();const b=await blob('image/png');out=null;busy=false;if(b)save(b,'model.png');else alert('That render size is too large for this browser.')};
 const u32=n=>[n&255,n>>8&255,n>>16&255,n>>>24],u24=n=>u32(n).slice(0,3),asc=s=>[...s].map(c=>c.charCodeAt(0));
 const cat=a=>{const o=new Uint8Array(a.reduce((s,x)=>s+x.length,0));let p=0;for(const x of a){o.set(x,p);p+=x.length}return o};
 const chunk=(id,d)=>cat([asc(id),u32(d.length),d,d.length&1?[0]:[]]);
+// single-threaded ffmpeg run on the page itself, so it also works when this file is opened from disk improves the quality like fucking hell
+let ffmpeg=null;
+const FFBASE='https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd/';
+async function getFFmpeg(){
+ if(ffmpeg)return ffmpeg;
+ if(!window.createFFmpegCore)await new Promise((ok,no)=>{const e=document.createElement('script');e.src=FFBASE+'ffmpeg-core.js';e.onload=ok;
+  e.onerror=()=>{e.remove();no(Error('ffmpeg did not load. It needs an internet connection.'))};document.head.append(e)});
+ const core=await createFFmpegCore({mainScriptUrlOrBlob:FFBASE+'ffmpeg-core.js#'+btoa(JSON.stringify({wasmURL:FFBASE+'ffmpeg-core.wasm',workerURL:''}))});
+ const log=[];core.setLogger(m=>{log.push(m.message);if(log.length>12)log.shift()});core.log=log;
+ return ffmpeg=core;
+}
 $('webp').onclick=async()=>{
+ if(busy)return;
  if(!len()){alert('Pick an animation or tick Animate camera first.');return}
- picked=null;mark();busy=true;out=size();const keep=t,fps=+$('ofps').value||30,step=(+$('fps').value||60)/fps,frames=[];let w,h;
- try{for(t=0;t<len();t+=step){draw();w=cv.width;h=cv.height;const b=await blob('image/webp',.92);
-   if(b.type!=='image/webp')throw Error('This browser cannot encode WebP. Use Chrome or Edge.');
-   const u=new Uint8Array(await b.arrayBuffer()),parts=[];
-   for(let p=12;p+8<=u.length;){const id=String.fromCharCode(...u.subarray(p,p+4)),n=new DataView(u.buffer).getUint32(p+4,true);if(['ALPH','VP8 ','VP8L'].includes(id))parts.push(u.subarray(p,p+8+n+(n&1)));p+=8+n+(n&1)}
-   frames.push(chunk('ANMF',cat([[0,0,0,0,0,0],u24(w-1),u24(h-1),u24(Math.round(1000/fps)),[2],...parts])))}
-  const body=cat([asc('WEBP'),chunk('VP8X',cat([[18,0,0,0],u24(w-1),u24(h-1)])),chunk('ANIM',[0,0,0,0,0,0]),...frames]);
-  save(new Blob([cat([asc('RIFF'),u32(body.length),body])],{type:'image/webp'}),(follow()?gcam.name:cur?cur.name:'layers')+'.webp')
- }catch(e){alert(e.message)}
+ const fmt=$('vfmt').value,fps=+$('ofps').value||30,step=(+$('fps').value||60)/fps,keep=t,status=m=>$('info').textContent=m,files=[];
+ picked=null;mark();busy=true;
+ try{status('Loading ffmpeg…');const ff=await getFFmpeg();out=exportSize();const total=Math.ceil(len()/step-1e-6);
+  for(let i=0;i<total;i++){t=i*step;draw();const n='f'+String(i).padStart(5,'0')+'.png';
+   ff.FS.writeFile(n,new Uint8Array(await(await blob('image/png')).arrayBuffer()));files.push(n);
+   status('Rendering frame '+(i+1)+' of '+total);if(i%5===0)await new Promise(r=>setTimeout(r))}
+  status('Encoding with ffmpeg… the page pauses until it finishes');await new Promise(r=>setTimeout(r,50));
+  // MP4 has no transparency, so it gets the viewer's background colour
+  const args={webp:['-c:v','libwebp_anim','-lossless','0','-q:v','92','-loop','0'],
+   gif:['-filter_complex','split[a][b];[a]palettegen=reserve_transparent=1[p];[b][p]paletteuse=alpha_threshold=128','-loop','0'],
+   mp4:['-filter_complex','color=0x59606e:s='+out[0]+'x'+out[1]+':r='+fps+'[bg];[bg][0:v]overlay=shortest=1,pad=ceil(iw/2)*2:ceil(ih/2)*2','-c:v','libx264','-crf','17','-pix_fmt','yuv420p']}[fmt];
+  const name='out.'+fmt;files.push(name);
+  ff.exec('-framerate',String(fps),'-i','f%05d.png',...args,name);
+  const code=ff.ret;ff.reset();if(code)throw Error('ffmpeg: '+ff.log.slice(-3).join(' '));
+  const data=ff.FS.readFile(name);
+  save(new Blob([data],{type:fmt==='mp4'?'video/mp4':'image/'+fmt}),(follow()?gcam.name:cur?cur.name:'layers')+'.'+fmt);
+  status('Saved '+total+' frames as '+fmt.toUpperCase())
+ }catch(e){status('Render failed: '+e.message);alert(e.message)}
+ for(const n of files){try{ffmpeg.FS.unlink(n)}catch(e){}}
  t=keep;out=null;busy=false};
 paint();requestAnimationFrame(loop);
 
@@ -567,7 +596,7 @@ function swapParts(){
  const own=seqs[chrName]||{},no=cur&&(cur.name.match(/_(\d{4})/)||[])[1];
  const state=defaults(own),apply=q=>{if(!q)return;const f=t>q.end?t%q.end:t;for(const p of q.parts)state.set(p.id,!!stepAt(p.keys,f))};
  if(follower.checked)apply(own[no]);
- if(talk&&own[talk]){for(const m of meshes)if(/FCE_[25]/.test(m.userData.mat))state.set(m.userData.group,false);apply(own[talk])}
+ if(talk&&own[talk]){for(const m of meshes)if(isMouth(m.userData))state.set(m.userData.group,false);apply(own[talk])}
  const gone=new Set(hidden.flat()),driven=Object.keys(own).length>0;
  for(const m of meshes){const u=m.userData;if(u.tf)continue;
   const auto=state.has(u.group)?state.get(u.group):driven&&!/^offA/.test(u.mat)?true:u.on&&(!u.g||[].concat(sel[u.g]).includes(u.v));
@@ -641,7 +670,7 @@ load=async function(input){
  await loadUncropped(rest);cropPadded();paint();
 };
 // ---- face expression per pose. Control numbers inferred from chr721: 1 pupils, 2 upper face, 3 and 6 mouths
-const UV_ID=[[/R__eye$/i,1],[/FCE_1$/i,2],[/FCE_2$/i,3],[/FCE_5$/i,6]];
+const UV_ID=[[/R__eye$/i,1],[/FCE_1$/i,2],[/FCE_2$/i,3],[/FCE_5$/i,6],[/kao_me$/i,3]];
 function faceUV(){
  const own=seqs[chrName]||{},no=cur&&(cur.name.match(/_(\d{4})/)||[])[1],at=new Map();
  const apply=q=>{if(!q)return;const f=t>q.end?t%q.end:t;for(const u of q.uvs)at.set(u.id,[stepAt(u.x,f),stepAt(u.y,f)])};
@@ -657,4 +686,15 @@ matAnim=function(){animBeforeUV();faceUV()};
 // the timeline is the animation's own length; effect and talking loops only set it for still poses
 const lenWithLoops=len;
 len=()=>cur&&cur.frames>1?Math.max(follow()?gcam.end:0,+$('mlen').value||0,keys.length?keys[keys.length-1].f:0,cur.frames,...layers.map(l=>anims[l.a]?.frames||0)):lenWithLoops();
+// a mouth piece is named FCE_2/5, or is a face piece mapped to the lower half of its texture cell
+const isMouth=u=>/FCE_[25]/.test(u.mat)||(/kao/i.test(u.mat)&&u.uv.every((v,i)=>!(i&1)||v>.2));
+// test motion lists repeat the same animations: list each name once
+const loadWithRepeats=load;
+load=async function(input){await loadWithRepeats(input);
+ const seen=new Set(),one=anims.filter(a=>!seen.has(a.name)&&seen.add(a.name));
+ if(one.length<anims.length){anims=one;cur=cur&&one.find(a=>a.name===cur.name)||one[0];
+  $('an').replaceChildren(new Option('Bind pose',-1),...one.map((a,i)=>new Option(a.name+' ('+a.frames+'f)',i)));$('an').value=one.indexOf(cur);layerUI();paint()}
+ const states=[...stateSel.options].map(o=>o.value);
+ if(states.length){if(!states.includes(chrState))chrState=states[0];stateSel.value=chrState}
+};
 </script></body></html>
