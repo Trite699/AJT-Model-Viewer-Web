@@ -561,7 +561,7 @@ load=async function(input){
  if(matLen())play(true);
  if(errs.length)$('info').textContent+='\n'+errs.join('\n');
 };
-// ---- mesh swaps from motion/seq/*_game.ucurve (paste after material-anim.js) ----
+// meshswap data
 const seqs={};let talk='';
 const SEQ_RE=/^(.*?)_(\d{4})_game\.ucurve\.\d+$/;
 function parseSeq(ab){
@@ -736,7 +736,7 @@ swapParts=function(){
  const now=read(follower.checked&&own[no]),say=read(talk&&own[talk]);
  const lit=r=>[...r].filter(([,v])=>v).map(([id])=>id);
  // resting order: what the lowest-numbered animations start with
- const rest=Object.keys(own).sort().filter(n=>own[n].motion).flatMap(n=>own[n].parts.filter(p=>stepAt(p.keys,0)).map(p=>p.id));
+ const rest=Object.keys(own).sort().filter(n=>own[n].motion&&!isAlt(n)).flatMap(n=>own[n].parts.filter(p=>stepAt(p.keys,0)).map(p=>p.id));
  const forced=new Map();for(const m of meshes){const u=m.userData;if(u.force!==undefined)forced.set(u.group,u.force)}
  const shown=new Set(),all=[...rivals.keys()].sort((a,b)=>a-b);
  for(const id of lit(forced))if(rivals.has(id))shown.add(id);
@@ -751,16 +751,16 @@ swapParts=function(){
   if(u.box)u.box.checked=m.visible}
  for(const [c,list] of groupBoxes)c.checked=list.some(m=>m.visible);
 };
-// meshes only show when the running sequence asks for them
-const propSwap=swapParts;
-swapParts=function(){
- propSwap();
- const own=seqs[chrName]||{},no=cur&&(cur.name.match(/_(\d{4})/)||[])[1];
- const listed=new Set(Object.values(own).flatMap(q=>q.parts.map(p=>p.id)));
- const asked=id=>[follower.checked&&own[no],talk&&own[talk]].some(q=>q&&q.parts.some(p=>p.id===id&&stepAt(p.keys,t>q.end?t%q.end:t)));
- for(const m of meshes){const u=m.userData,g=u.group;
-  if(u.tf||u.force!==undefined||rivals.has(g)||!listed.has(g)||asked(g))continue;
-  m.visible=false;if(u.box)u.box.checked=false}
- for(const [c,list] of groupBoxes)c.checked=list.some(m=>m.visible);
-};
+// ---- resting state of part groups ----
+// hand-held props, hidden unless the running sequence asks for them
+const PROPS={chr002:[4],chr102:[10]};
+// 01xx sequences switch to another look, so what they turn on is off at rest, and the reverse
+const isAlt=n=>/^01\d\d$/.test(n);
+const baseDefaults=defaults;
+defaults=function(own){
+ const normal={},alt={};for(const [n,q] of Object.entries(own))(isAlt(n)?alt:normal)[n]=q;
+ const d=baseDefaults(normal);
+ for(const [id,on] of baseDefaults(alt))if(!d.has(id))d.set(id,!on);
+ for(const id of PROPS[chrName]||[])d.set(id,false);
+ return d};
 </script></body></html>
