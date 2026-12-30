@@ -751,4 +751,16 @@ swapParts=function(){
   if(u.box)u.box.checked=m.visible}
  for(const [c,list] of groupBoxes)c.checked=list.some(m=>m.visible);
 };
+// meshes only show when the running sequence asks for them
+const propSwap=swapParts;
+swapParts=function(){
+ propSwap();
+ const own=seqs[chrName]||{},no=cur&&(cur.name.match(/_(\d{4})/)||[])[1];
+ const listed=new Set(Object.values(own).flatMap(q=>q.parts.map(p=>p.id)));
+ const asked=id=>[follower.checked&&own[no],talk&&own[talk]].some(q=>q&&q.parts.some(p=>p.id===id&&stepAt(p.keys,t>q.end?t%q.end:t)));
+ for(const m of meshes){const u=m.userData,g=u.group;
+  if(u.tf||u.force!==undefined||rivals.has(g)||!listed.has(g)||asked(g))continue;
+  m.visible=false;if(u.box)u.box.checked=false}
+ for(const [c,list] of groupBoxes)c.checked=list.some(m=>m.visible);
+};
 </script></body></html>
